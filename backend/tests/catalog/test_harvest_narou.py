@@ -13,6 +13,7 @@ Fixtures (recorded from https://api.syosetu.com/novelapi/api/ on 2026-10-14):
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import json
 from datetime import datetime, timezone
@@ -406,51 +407,53 @@ async def test_limit_spans_genres_and_shrinks_the_last_window(conn):
 # --- recent (build --recent) -----------------------------------------------
 
 
-async def test_recent_asks_only_the_top_pages_of_every_genre_and_ignores_done_slices(conn):
-    await run(FakeNarou(FakeClock(), {201: 1200, 101: 3}), conn)  # a finished full build
+async def test_recent_asks_every_window_of_every_genre_and_ignores_done_slices(conn):
+    await run(FakeNarou(FakeClock(), {201: 2600, 101: 3}), conn)  # a finished full build
     full_state = dict(db.slice_status(conn, "narou", "genre:201"))
     assert full_state["status"] == "done"
 
-    fake = FakeNarou(FakeClock(), {201: 1200, 101: 3})
+    fake = FakeNarou(FakeClock(), {201: 2600, 101: 3})
     result = await run(fake, conn, recent=True)
 
-    assert narou.RECENT_PAGES == 2
-    assert [int(p["st"]) for p in fake.for_genre(201)] == [1, 501]  # the top 2 x 500, not 1001 / 1501
-    assert len(fake.requests) == 21 + 1  # every genre once, 201 twice
+    assert narou.RECENT_PAGES == 5
+    assert [int(p["st"]) for p in fake.for_genre(201)] == [1, 501, 1001, 1501, 2000]  # as far as the API goes
+    assert len(fake.requests) == 21 + 4  # every genre once, 201 five times
     assert {int(p["lim"]) for p in fake.requests} == {500}
     assert all(p["order"] == "hyoka" and p["type"] == "re" for p in fake.requests)
     assert (result.slices_done, result.slices_skipped, result.slices_error) == (21, 0, 0)
-    assert result.fetched == 1000 + 3
+    assert result.fetched == 2499 + 3  # st=2000 overlaps st=1501 by one row
     # the full build's own slice record is left alone ...
     assert dict(db.slice_status(conn, "narou", "genre:201")) == full_state
     # ... and the recent run keeps its own
     state = db.slice_status(conn, "narou", "recent:genre:201")
-    assert (state["status"], state["fetched"], state["cursor"]) == ("done", 1000, None)
+    assert (state["status"], state["fetched"], state["cursor"]) == ("done", 2499, None)
     assert db.is_slice_done(conn, "narou", "recent:genre:101")
 
 
-async def test_recent_updates_rows_in_place_and_never_deletes(conn):
+async def test_recent_updates_rows_in_place_and_keeps_the_rows_it_did_not_ask(conn):
     await run(FakeNarou(FakeClock(), {201: 1200}), conn)
     before = {r["external_id"]: r for r in entry_rows(conn)}
     assert len(before) == 1200
 
-    fake = FakeNarou(FakeClock(), {201: 1200})
+    fake = FakeNarou(FakeClock(), {201: 1100})  # 100 works fell out of the ranking
     fake.ranked = lambda genre: [  # type: ignore[method-assign]
-        record(genre, rank, end=0, general_all_no=999) for rank in range(1, 1201)
+        record(genre, rank, end=0, general_all_no=999) for rank in range(1, 1101)
     ] if genre == 201 else []
     await run(fake, conn, recent=True)
 
     after = {r["external_id"]: r for r in entry_rows(conn)}
-    assert len(after) == 1200  # nothing added, nothing removed
+    assert len(after) == 1200  # nothing added; the rows it did not ask stay until they are two weeks old
     first = "n0201" + "00001"
     assert (before[first]["status"], after[first]["status"]) == ("連載中", "完結")
     assert after[first]["episodes"] == 999
-    deep = "n0201" + "01100"  # rank 1100 is outside the top 1000: still as the full build left it
-    assert (after[deep]["status"], after[deep]["episodes"]) == (before[deep]["status"], before[deep]["episodes"])
+    deep = "n0201" + "01100"  # rank 1100: the recent run reaches it too
+    assert after[deep]["episodes"] == 999
+    dropped = "n0201" + "01150"  # no longer ranked: still as the full build left it
+    assert (after[dropped]["status"], after[dropped]["episodes"]) == (before[dropped]["status"], before[dropped]["episodes"])
 
 
 async def test_recent_starts_from_the_top_even_after_a_failed_recent_run(conn):
-    fake = FakeNarou(FakeClock(), {201: 1200})
+    fake = FakeNarou(FakeClock(), {201: 900})  # two windows: st=1 and st=501
     fail = {"on": True}
 
     def intercept(params: dict[str, str]) -> Optional[httpx.Response]:
@@ -481,3 +484,64 @@ async def test_recent_honours_the_limit(conn):
     assert [(p["genre"], p["st"], p["lim"]) for p in fake.requests] == [("101", "1", "200")]
     assert result.fetched == 200 and len(entry_rows(conn)) == 200
     assert db.slice_status(conn, "narou", "genre:101") is None
+
+
+# --- two weeks at most (the API's notes) ---------------------------------------
+
+STALE = "2026-09-29T00:00:00+00:00"  # 15 days before FakeClock.now()
+FRESH = "2026-10-01T00:00:00+00:00"  # 13 days before
+
+
+def put(conn, rank: int, fetched_at: str, source: str = "narou") -> str:
+    entry = narou.to_entry(record(201, rank))
+    assert entry is not None
+    if source != "narou":
+        entry = dataclasses.replace(entry, source=source)
+    db.upsert_entry(conn, entry, fetched_at=fetched_at)
+    conn.commit()
+    return entry.id
+
+
+@pytest.mark.parametrize("recent", [False, True], ids=["full", "recent"])
+async def test_every_run_deletes_the_rows_fetched_more_than_two_weeks_ago(conn, recent):
+    old = put(conn, 1, STALE)
+    young = put(conn, 2, FRESH)
+    other = put(conn, 3, STALE, source="kakuyomu")  # another source keeps its own rules
+    conn.execute("INSERT INTO links (a_id, b_id, method, confidence) VALUES (?, 'anilist:1', 'title-exact', 1)", (old,))
+    conn.execute("INSERT INTO clusters (entry_id, cluster_id) VALUES (?, ?)", (old, old))
+    conn.execute("INSERT INTO entries_fts (entry_id, cluster_id, text) VALUES (?, ?, 'old title')", (old, old))
+    conn.commit()
+    logs: list[str] = []
+
+    async with FakeNarou(FakeClock(), {}).client() as client:
+        await narou.harvest(conn, client, clock=FakeClock(), log=logs.append, recent=recent)
+
+    ids = {r["id"] for r in conn.execute("SELECT id FROM entries")}
+    assert old not in ids and {young, other} <= ids
+    assert conn.execute("SELECT COUNT(*) FROM links").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM clusters").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM entries_fts").fetchone()[0] == 0
+    assert any("removed 1 rows fetched more than 14 days ago" in line for line in logs)
+
+
+async def test_a_row_asked_again_is_kept_with_a_new_fetch_time(conn):
+    put(conn, 1, STALE)
+    fake = FakeNarou(FakeClock(), {201: 1})
+
+    await run(fake, conn, recent=True)
+
+    rows = entry_rows(conn)
+    assert len(rows) == 1 and rows[0]["fetched_at"] > STALE
+
+
+async def test_a_full_run_asks_again_a_genre_finished_more_than_two_weeks_ago(conn):
+    await run(FakeNarou(FakeClock(), {101: 3, 102: 2}), conn)
+    conn.execute("UPDATE harvest_state SET updated_at = ? WHERE slice_key = 'genre:101'", (STALE,))
+    conn.commit()
+
+    fake = FakeNarou(FakeClock(), {101: 3, 102: 2})
+    result = await run(fake, conn)
+
+    assert [p["genre"] for p in fake.requests] == ["101"]
+    assert (result.slices_done, result.slices_skipped, result.fetched) == (1, 20, 3)
+    assert len(entry_rows(conn)) == 5

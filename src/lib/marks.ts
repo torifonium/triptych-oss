@@ -1,4 +1,4 @@
-// 印＝媒体ごとの Edition の状態（active・plan）。言葉と範囲は specs/marks/
+// 印＝媒体ごとの Edition の状態（active・plan）。
 
 import { addEntriesToLibrary } from './catalog/add';
 import { catalogOrigin } from './catalog/origin';

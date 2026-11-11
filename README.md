@@ -1,8 +1,8 @@
 # triptych
 
-A personal, local-first PWA that treats a story's web novel, books, manga and anime as one work and tracks their release dates in one place. It runs on your own machine: your list stays in your browser, and a small local server fetches public data from Japanese sources (Shōsetsuka ni Narō, Kakuyomu, the National Diet Library, openBD and Syoboi Calendar). The app and its docs are in Japanese.
+A personal, local-first PWA that treats a story's web novel, books, manga and anime as one work and tracks their release dates in one place. It runs on your own machine: your list stays in your browser, and a small local server fetches public data from Japanese sources (Shōsetsuka ni Narō, Kakuyomu, the National Diet Library and openBD). Anime schedules are entered by hand in this public version. The app and its docs are in Japanese.
 
-小説・漫画・アニメを1つの「作品」として結び、Web 小説の更新、紙の本の発売日、アニメの放送・配信の予定を集めて追いかける、個人用の PWA（ブラウザで開き、ホーム画面にも置けるウェブアプリ）。
+小説・漫画・アニメを1つの「作品」として結び、Web 小説の更新と紙の本の発売日を集めて追いかける、個人用の PWA（ブラウザで開き、ホーム画面にも置けるウェブアプリ）。アニメの放送・配信の予定は、公開版では手で入れる。
 
 ## できること
 
@@ -10,11 +10,12 @@ A personal, local-first PWA that treats a story's web novel, books, manga and an
 |---|---|
 | 作品と版 | 1つの作品に、Web 小説・文庫・漫画・アニメを「版（Edition）」として持たせる。作品の画面で、媒体ごとの進み具合と次の予定を見る |
 | 印 | 版ごとに「見ている」（アニメ）・「読んでいる」（文庫・漫画・Web 小説）・「気になる」を付ける。印はカタログの作品からも1回押すだけで付く |
-| 同期 | 印の付いた版（と中断中の版）について、Web 小説の話数と更新日（小説家になろう・カクヨム）、文庫・漫画の新刊と近刊（国立国会図書館サーチ・openBD）、アニメの放送局と配信サービスの予定（しょぼいカレンダー）を取り、新しく見つかった予定を Home に出す |
-| カレンダー | 発売日・配信の予定を週と月の升目で見る。Library の外のカタログの予定を重ねることもできる |
+| 同期 | 印の付いた版（と中断中の版）について、Web 小説の話数と更新日（小説家になろう・カクヨム）、文庫・漫画の新刊と近刊（国立国会図書館サーチ・openBD）を取り、新しく見つかった予定を Home に出す |
+| 予定を手で入れる | 版の画面の予定の欄で、話・放送開始・配信開始・巻を日付と時刻つきで足す。アニメの予定はこれで入れる |
+| カレンダー | 発売日・放送・配信の予定を週と月の升目で見る。Library の外のカタログの本の発売を重ねることもできる |
 | Library | 登録した作品の一覧。状態（印のほか、中断・完了など）と媒体で絞り込む。作品を手で作ることもできる |
 | 検索 | 小説家になろう・カクヨム・国立国会図書館サーチを同時に引く。なろうやカクヨムの作品の URL、ISBN を入れると、その1作を直接引く |
-| カタログ | 手元の DB に作る作品の一覧（しょぼいカレンダーのアニメ、なろう・カクヨムの上位の作品、国立国会図書館サーチの新刊と近刊）。探して印を付ける |
+| カタログ | 手元の DB に作る作品の一覧（なろう・カクヨムの上位の作品、国立国会図書館サーチの新刊と近刊）。探して印を付ける |
 | バックアップ | 自分のデータを JSON ファイルに書き出し、読み込んで戻す |
 
 ## 前提
@@ -74,7 +75,7 @@ npm run api
 
 ブラウザで http://localhost:8000 を開く。
 
-カタログはこの時点では空なので、別のターミナルで作る（初回は目安で2〜3時間。途中で止めても同じコマンドで続きから進む）。
+カタログはこの時点では空なので、別のターミナルで作る（初回は目安で1〜2時間。途中で止めても同じコマンドで続きから進む）。
 
 ```bash
 .venv/bin/python -m backend.catalog build
@@ -84,16 +85,23 @@ npm run api
 
 ## 公開版でできないこと
 
-公開版には AniList（アニメ・漫画の作品データベース）を使う部分を入れていない。AniList の API の利用規約が、データの一括収集と、リストやトラッカーとして競合するサービスでの利用を禁じているため（[docs/anilist.md](docs/anilist.md)）。そのため次の働きが無い。
+公開版には、アニメのデータを取る2つのデータ元を使う部分を入れていない。
+
+| データ元 | 入れていない理由 |
+|---|---|
+| AniList（アニメ・漫画の作品データベース） | API の利用規約が、データの一括収集と、リストやトラッカーとして競合するサービスでの利用を禁じている（[docs/anilist.md](docs/anilist.md)） |
+| しょぼいカレンダー（アニメの放送・配信の予定を集めたサイト） | このアプリが使う問い合わせ口（`db.php`・`json.php`）を、サイトの robots.txt が「取らないでほしい所」にしている（[docs/syoboi.md](docs/syoboi.md)） |
+
+そのため次の働きが無い。
 
 | できないこと | 代わりにできること |
 |---|---|
-| 検索でアニメを引く | アニメはカタログ（しょぼいカレンダーの作品）から入れるか、作品の画面の「Edition を追加」で手で作る |
-| アニメの次の話・放送開始日・放送状態の自動取得 | 放送局と配信サービスの予定は、しょぼいカレンダーから取れる |
+| 検索やカタログからアニメを入れる | 作品の画面の「Edition を追加」で、アニメの版を手で作る |
+| アニメの次の話・放送開始日・放送状態・放送局と配信サービスの予定の自動取得 | 版の画面の予定の欄で、話や放送開始を手で足す |
 | AniList から取っていた表紙 | 版の画面で表紙の URL を手で入れる |
 | アニメ化の検知（原作がアニメになる発表を見つけて知らせる働き） | 無い |
 | カタログで小説・漫画・アニメを1つの作品に結ぶ働き。結び付けの軸が AniList の作品どうしの関係なので、公開版のカタログで結ばれるのは、本のシリーズと、題名と作者が合う近刊などに限られる | 検索とカタログの「既存作品に追加」、作品の画面の「Edition を追加」で、手で1つの作品にまとめる |
-| カタログの表紙、放送中の絞り込み、人気順、Home の「今期の放送中」 | 無い |
+| カタログのアニメ・表紙・放送中の絞り込み・人気順、Home の「今期の放送中」 | 無い |
 
 ## 手順書
 
@@ -106,6 +114,7 @@ npm run api
 | [docs/data-sources.md](docs/data-sources.md) | 各データ元の規約と、このアプリが守っていること・各自が守ること |
 | [docs/backup.md](docs/backup.md) | データの書き出しと読み込み |
 | [docs/anilist.md](docs/anilist.md) | AniList を自分で足したい人へ |
+| [docs/syoboi.md](docs/syoboi.md) | しょぼいカレンダーを自分で足したい人へ |
 
 ## ライセンス
 

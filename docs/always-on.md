@@ -18,11 +18,26 @@ scripts/launchd.sh install
 - `~/Library/LaunchAgents/` に設定ファイル（plist）を2つ作る。1つは collector の常駐、1つは週1の更新
 - plist は、このリポジトリの今の場所から作る。リポジトリのフォルダーを動かした時は、もう一度 `install` する
 - `install` は入れ直しにも使える。登録済みでも外してから入れ直す
-- ポートを変える時は `install` の時に `TRIPTYCH_PORT` を付ける。付けずに入れ直すと 8000 に戻る
+
+## 環境変数を渡す
+
+`install` の時に付けた環境変数を、plist に書いて常駐の collector に渡す。付けずに入れ直すと、付けなかった分は渡らなくなる（既定に戻る）。
+
+| 名前 | 既定 | 効き目 |
+|---|---|---|
+| `TRIPTYCH_HOST` | `127.0.0.1` | 待ち受けるアドレス。`127.0.0.1` と `localhost` のほかにする時は、`TRIPTYCH_TOKEN` が無いと `install` が止まる |
+| `TRIPTYCH_PORT` | `8000` | 待ち受けるポート |
+| `TRIPTYCH_TOKEN` | 無し | Bearer トークン（[phone.md](phone.md)）。週1の更新も、このトークンを付けて呼ぶ |
+| `TRIPTYCH_CATALOG_DB` | `backend/catalog.db` | カタログの SQLite ファイル（[catalog.md](catalog.md)） |
+| `TRIPTYCH_ANILIST`・`TRIPTYCH_SYOBOI` | 無し | `0` でその部品を切る。部品を自分で足した時だけ意味がある（[anilist.md](anilist.md)、[syoboi.md](syoboi.md)） |
 
 ```bash
 TRIPTYCH_PORT=8001 scripts/launchd.sh install
 ```
+
+- トークンが plist に入るので、2つの plist は自分だけが読める権限（600）で作る
+- 週1の更新は、`TRIPTYCH_HOST` が `0.0.0.0` の時は `127.0.0.1` を、1つのアドレスの時はそのアドレスを呼ぶ
+- トークンは週1の更新の plist では環境変数に置き、`curl` には標準入力から渡す。コマンドの引数には出さない
 
 ## コマンド
 
@@ -47,16 +62,12 @@ TRIPTYCH_PORT=8001 scripts/launchd.sh install
 
 ## 週1の更新のしくみ
 
-週1の更新は、collector の API（`POST /api/catalog/jobs/recent`）を `curl` で呼ぶだけで、更新そのものは collector が走らせる。collector が起動しきっていない時は、10秒おきに6回まで呼び直す。
+週1の更新は、collector の API（`POST /api/catalog/jobs/recent`）を `curl` で呼ぶだけで、更新そのものは collector が走らせる。カタログを書き換えるのは collector なので、`TRIPTYCH_CATALOG_DB` は collector に渡っていれば効く。collector が起動しきっていない時は、10秒おきに6回まで呼び直す。
 
 - その時刻に Mac がスリープしていたら、起きた時に1回走る。電源が切れていた回の分は走らない
 - collector が止まっていると、その週の更新は走らない。`status` の「最後の呼び出し」と `weekly.log` で確かめる
 
-## 常駐させた collector で効かないもの
+## 気をつけること
 
-常駐の collector は `127.0.0.1` だけで待ち、`TRIPTYCH_PORT` のほかの環境変数（`TRIPTYCH_HOST`・`TRIPTYCH_TOKEN`・`TRIPTYCH_CATALOG_DB` など）を受け取らない。
-
-- 同じ Mac のブラウザからは開けるが、スマホなど別の機器からは届かない。別の機器から見る方法は [phone.md](phone.md)
-- カタログは既定の `backend/catalog.db` を使う
-
-常駐させている間は、同じポートで `npm run api` を起動しない（ポートが使用中で失敗する）。
+- 常駐させている間は、同じポートで `npm run api` を起動しない（ポートが使用中で失敗する）
+- `scripts/launchd.sh` が登録する名前（ラベル）は `dev.torifo.triptych` と `dev.torifo.triptych.weekly`。同じ Mac に triptych を2つ常駐させることはできない

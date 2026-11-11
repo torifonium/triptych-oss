@@ -1,8 +1,13 @@
-"""The AniList switch (backend/features.py) and what it changes: routes, health, search, book events."""
+"""The optional-source switches (backend/features.py: AniList, しょぼいカレンダー) and what they change:
+routes, health, search, book events. The public copy ships neither adapter, so routers are stubbed here."""
 
 from __future__ import annotations
 
+import sys
+import types
+
 import pytest
+from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 from backend import app as app_module
@@ -31,19 +36,43 @@ def anilist_off(monkeypatch):
     monkeypatch.setattr(features, "anilist_enabled", lambda: False)
 
 
-def test_enabled_by_default_and_off_with_the_env_var(monkeypatch):
-    monkeypatch.delenv(features.ANILIST_ENV_VAR, raising=False)
-    assert features.anilist_enabled() is True
-    monkeypatch.setenv(features.ANILIST_ENV_VAR, "0")
-    assert features.anilist_enabled() is False  # read on every call
-    monkeypatch.setenv(features.ANILIST_ENV_VAR, "1")
-    assert features.anilist_enabled() is True
+SWITCHES = [
+    pytest.param("anilist", features.ANILIST_ENV_VAR, id="anilist"),
+    pytest.param("syoboi", features.SYOBOI_ENV_VAR, id="syoboi"),
+]
 
 
-def test_off_when_the_adapter_module_is_absent(monkeypatch):
-    monkeypatch.delenv(features.ANILIST_ENV_VAR, raising=False)
-    monkeypatch.setattr(features.importlib.util, "find_spec", lambda name: None)
-    assert features.anilist_enabled() is False
+def _switch(name: str):
+    return getattr(features, f"{name}_enabled")
+
+
+def _stub_router(monkeypatch, name: str) -> str:
+    """Installs `backend.api.<name>` with one route, standing in for the router the public copy leaves out."""
+    path = f"/api/{name}/stub"
+    router = APIRouter()
+    router.add_api_route(path, lambda: {})
+    module = types.ModuleType(f"backend.api.{name}")
+    module.router = router  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    return path
+
+
+@pytest.mark.parametrize(("name", "env_var"), SWITCHES)
+def test_enabled_by_default_and_off_with_the_env_var(monkeypatch, name, env_var):
+    monkeypatch.setattr(features, "module_installed", lambda module: True)
+    monkeypatch.delenv(env_var, raising=False)
+    assert _switch(name)() is True
+    monkeypatch.setenv(env_var, "0")
+    assert _switch(name)() is False  # read on every call
+    monkeypatch.setenv(env_var, "1")
+    assert _switch(name)() is True
+
+
+@pytest.mark.parametrize(("name", "env_var"), SWITCHES)
+def test_off_when_the_adapter_module_is_absent(monkeypatch, name, env_var):
+    monkeypatch.delenv(env_var, raising=False)
+    monkeypatch.setattr(features.importlib.util, "find_spec", lambda module: None)
+    assert _switch(name)() is False
 
 
 def test_create_app_without_anilist_has_no_anilist_routes(anilist_off):
@@ -52,6 +81,25 @@ def test_create_app_without_anilist_has_no_anilist_routes(anilist_off):
     assert "/api/search" in paths and "/api/health" in paths
 
 
+def test_create_app_without_syoboi_has_no_syoboi_routes(monkeypatch):
+    monkeypatch.setattr(features, "syoboi_enabled", lambda: False)
+    paths = set(app_module.create_app().openapi()["paths"])
+    assert not any(p.startswith("/api/syoboi") for p in paths)
+    assert "/api/search" in paths and "/api/health" in paths
+
+
+@pytest.mark.parametrize(("name", "env_var"), SWITCHES)
+def test_create_app_registers_the_router_of_an_enabled_source(monkeypatch, name, env_var):
+    path = _stub_router(monkeypatch, name)
+    monkeypatch.setattr(features, f"{name}_enabled", lambda: True)
+    assert path in app_module.create_app().openapi()["paths"]
+    monkeypatch.setattr(features, f"{name}_enabled", lambda: False)
+    assert path not in app_module.create_app().openapi()["paths"]
+
+
+@pytest.mark.skipif(
+    not features.module_installed("backend.adapters.anilist"), reason="the AniList adapter is not installed"
+)
 def test_create_app_with_anilist_registers_its_routes(monkeypatch):
     monkeypatch.setattr(features, "anilist_enabled", lambda: True)
     paths = set(app_module.create_app().openapi()["paths"])
@@ -59,12 +107,17 @@ def test_create_app_with_anilist_registers_its_routes(monkeypatch):
     assert "/api/search/anilist-origins/{media_id}" in paths
 
 
-def test_health_reports_the_feature_flag(monkeypatch):
+def test_health_reports_the_feature_flags(monkeypatch):
+    _stub_router(monkeypatch, "anilist")
+    _stub_router(monkeypatch, "syoboi")
     monkeypatch.setattr(features, "anilist_enabled", lambda: True)
-    assert TestClient(app_module.create_app()).get("/api/health").json()["features"] == {"anilist": True}
-    monkeypatch.setattr(features, "anilist_enabled", lambda: False)
+    monkeypatch.setattr(features, "syoboi_enabled", lambda: True)
     body = TestClient(app_module.create_app()).get("/api/health").json()
-    assert body["features"] == {"anilist": False}
+    assert body["features"] == {"anilist": True, "syoboi": True}
+    monkeypatch.setattr(features, "anilist_enabled", lambda: False)
+    monkeypatch.setattr(features, "syoboi_enabled", lambda: False)
+    body = TestClient(app_module.create_app()).get("/api/health").json()
+    assert body["features"] == {"anilist": False, "syoboi": False}
     assert body["status"] == "ok" and body["errors"] == {}
 
 

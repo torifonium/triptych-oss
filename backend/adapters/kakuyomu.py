@@ -1,11 +1,9 @@
 """カクヨム (kakuyomu) adapter.
 
 Scrapes a work's page and the popularity-ordered search page, and normalizes
-them into local DTOs. No raw HTML is ever handed back to callers (see
-specs/mvp-core/design.md, "Security Considerations": スクレイピングHTMLは正規化DTOに
-変換してから返す).
+them into local DTOs. No raw HTML is ever handed back to callers.
 
-Politeness (design.md 「レート制御・キャッシュ」 / 「収集マナー」):
+Politeness:
 - robots.txt is fetched once and honored for every path before it is requested
   (`/works/<id>` and `/search`, which robots.txt allows).
 - 1 req/s token bucket + a global asyncio.Lock enforcing concurrency 1, shared
@@ -45,7 +43,7 @@ USER_AGENT = "triptych/0.1 (personal tracker)"
 WORK_ID_RE = re.compile(r"^[0-9]+$")
 
 RATE_PER_SECOND = 1.0
-CACHE_TTL_SECONDS = 24 * 60 * 60  # scrape: 24h (design.md 「レート制御・キャッシュ」)
+CACHE_TTL_SECONDS = 24 * 60 * 60  # scrape: 24h
 SEARCH_TTL_SECONDS = 60 * 60  # 検索: 1h
 SEARCH_LIMIT = 20  # the search page carries 20 works per page
 

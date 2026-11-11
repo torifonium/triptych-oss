@@ -1,4 +1,4 @@
-"""`/api/narou/*` routes (see specs/data-coverage/design.md, "Backend エンドポイント")."""
+"""`/api/narou/*` routes."""
 
 from __future__ import annotations
 

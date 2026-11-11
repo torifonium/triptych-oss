@@ -1,6 +1,6 @@
 """Collector: thin FastAPI proxy for triptych.
 
-Stateless aside from the SQLite response cache — see specs/mvp-core/design.md.
+Stateless aside from the SQLite response cache.
 Serves the built frontend (`dist/`) alongside `/api/*` for a same-origin setup.
 """
 
@@ -36,14 +36,18 @@ def get_auth_token() -> Optional[str]:
 
 
 def create_app() -> FastAPI:
-    from .api import catalog, catalog_jobs, kakuyomu, narou, ndl, openbd, search, syoboi
+    from .api import catalog, catalog_jobs, kakuyomu, narou, ndl, openbd, search
 
     app = FastAPI(title="triptych collector")
     if features.anilist_enabled():
         from .api import anilist
 
         app.include_router(anilist.router)
-    for module in (narou, openbd, ndl, syoboi, kakuyomu, search, catalog, catalog_jobs):
+    if features.syoboi_enabled():
+        from .api import syoboi
+
+        app.include_router(syoboi.router)
+    for module in (narou, openbd, ndl, kakuyomu, search, catalog, catalog_jobs):
         app.include_router(module.router)
 
     @app.middleware("http")
@@ -67,7 +71,7 @@ def create_app() -> FastAPI:
         return HealthResponse(
             status="ok",
             errors=dict(errors.last_adapter_errors),
-            features=FeaturesInfo(anilist=features.anilist_enabled()),
+            features=FeaturesInfo(anilist=features.anilist_enabled(), syoboi=features.syoboi_enabled()),
         )
 
     if DIST_DIR.is_dir():

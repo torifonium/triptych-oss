@@ -7,6 +7,7 @@ import os
 import sys
 
 ANILIST_ENV_VAR = "TRIPTYCH_ANILIST"
+SYOBOI_ENV_VAR = "TRIPTYCH_SYOBOI"
 
 
 def module_installed(name: str) -> bool:
@@ -21,3 +22,10 @@ def anilist_enabled() -> bool:
     if os.environ.get(ANILIST_ENV_VAR) == "0":
         return False
     return module_installed("backend.adapters.anilist")
+
+
+def syoboi_enabled() -> bool:
+    """しょぼいカレンダー is on unless TRIPTYCH_SYOBOI=0 or its adapter module is not installed."""
+    if os.environ.get(SYOBOI_ENV_VAR) == "0":
+        return False
+    return module_installed("backend.adapters.syoboi")

@@ -10,19 +10,34 @@ scripts/launchd.sh status      動いているか・週1の更新の最後の呼
 scripts/launchd.sh logs [n]    collector のログの末尾
 scripts/launchd.sh weekly-run  週1の差分更新を今すぐ1回走らせる
 scripts/launchd.sh uninstall   両方を止めて plist を消す
+
+install の時に付けた次の環境変数を collector に渡す（入れ直す時も同じものを付ける。付けなければ渡さない）:
+  TRIPTYCH_HOST        待ち受けるアドレス（既定 127.0.0.1）。127.0.0.1 の外で待たせる時は TRIPTYCH_TOKEN が要る
+  TRIPTYCH_PORT        ポート（既定 8000）
+  TRIPTYCH_TOKEN       Bearer トークン（週1の更新もこれを付けて呼ぶ）
+  TRIPTYCH_CATALOG_DB  カタログの SQLite ファイル
+  TRIPTYCH_ANILIST / TRIPTYCH_SYOBOI  0 でその部品を切る（部品を自分で足した時だけ意味がある）
 EOF
 }
 
 LABEL="dev.torifo.triptych"
-# 2026-11 までの名前。install と uninstall で外して plist も消す（残すと古い collector が同じポートを持ったままになる）
-OLD_LABELS=("com.torifo.triptych.weekly" "com.torifo.triptych")
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG_DIR="$HOME/Library/Logs/triptych"
 LOG="$LOG_DIR/collector.log"
 DOMAIN="gui/$(id -u)"
 PORT="${TRIPTYCH_PORT:-8000}"
+HOST="${TRIPTYCH_HOST:-127.0.0.1}"
 PYTHON="$ROOT/.venv/bin/python"
+# plist の EnvironmentVariables に写す変数（install した時のシェルに値がある分だけ）
+PASS_VARS=(TRIPTYCH_TOKEN TRIPTYCH_CATALOG_DB TRIPTYCH_ANILIST TRIPTYCH_SYOBOI)
+
+# 週1の更新と案内で呼ぶアドレス。すべてのアドレスで待つ時は 127.0.0.1 で届く
+case "$HOST" in
+  0.0.0.0 | ::) CALL_HOST="127.0.0.1" ;;
+  *:*) CALL_HOST="[$HOST]" ;;
+  *) CALL_HOST="$HOST" ;;
+esac
 
 # 週1の差分更新: 月曜 5:30（放送日の区切りの後）に設定画面と同じジョブ API を呼ぶ。眠っていた時は起きた時に1回走る
 WEEKLY_LABEL="$LABEL.weekly"
@@ -32,16 +47,39 @@ WEEKLY_WEEKDAY=1
 WEEKLY_HOUR=5
 WEEKLY_MINUTE=30
 
+# bash の置き換え（${v//…}）は版で & の意味が変わるので sed で
+xml_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+# PASS_VARS のうち値のあるものを <key>/<string> の組で出す
+env_entries() {
+  local name
+  for name in "${PASS_VARS[@]}"; do
+    if [[ -n "${!name:-}" ]]; then
+      printf '    <key>%s</key>\n    <string>%s</string>\n' "$name" "$(xml_escape "${!name}")"
+    fi
+  done
+}
+
 write_plist() {
   if [[ ! -x "$PYTHON" ]]; then
-    echo "見つかりません: $PYTHON（先に python3 -m venv .venv && .venv/bin/pip install -r requirements.txt）" >&2
+    echo "見つかりません: ${PYTHON}（先に python3 -m venv .venv && .venv/bin/pip install -r requirements.txt）" >&2
     exit 1
   fi
   if [[ ! -f "$ROOT/dist/index.html" ]]; then
     echo "dist/ がありません。先に npm run build" >&2
     exit 1
   fi
+  if [[ "$HOST" != "127.0.0.1" && "$HOST" != "localhost" && -z "${TRIPTYCH_TOKEN:-}" ]]; then
+    echo "TRIPTYCH_HOST=$HOST で待たせる時は TRIPTYCH_TOKEN も付けてください（docs/phone.md）" >&2
+    exit 1
+  fi
   mkdir -p "$(dirname "$PLIST")" "$LOG_DIR"
+  local envs
+  envs="$(env_entries)"
+  # トークンが入るので自分だけが読める（前からあるファイルも中身を書く前に絞る）
+  (umask 077 && : >"$PLIST") && chmod 600 "$PLIST"
   cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -58,7 +96,7 @@ write_plist() {
     <string>--app-dir</string>
     <string>$ROOT</string>
     <string>--host</string>
-    <string>127.0.0.1</string>
+    <string>$(xml_escape "$HOST")</string>
     <string>--port</string>
     <string>$PORT</string>
   </array>
@@ -70,6 +108,7 @@ write_plist() {
     <string>$ROOT/.venv/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>PYTHONUNBUFFERED</key>
     <string>1</string>
+$envs
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -88,8 +127,18 @@ EOF
 }
 
 # ジョブ API 経由なので、ロック・ログ（local/catalog-build-recent-*.log）・設定画面の表示は手動の更新と同じ。collector の起動待ちは curl の再試行で吸収する
+# トークンは環境変数で渡し、ヘッダーは標準入力から curl に読ませる（コマンドラインに出さない）
 write_weekly_plist() {
   mkdir -p "$(dirname "$WEEKLY_PLIST")" "$LOG_DIR"
+  local token_env=""
+  if [[ -n "${TRIPTYCH_TOKEN:-}" ]]; then
+    token_env="  <key>EnvironmentVariables</key>
+  <dict>
+    <key>TRIPTYCH_TOKEN</key>
+    <string>$(xml_escape "$TRIPTYCH_TOKEN")</string>
+  </dict>"
+  fi
+  (umask 077 && : >"$WEEKLY_PLIST") && chmod 600 "$WEEKLY_PLIST"
   cat >"$WEEKLY_PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -101,8 +150,9 @@ write_weekly_plist() {
   <array>
     <string>/bin/sh</string>
     <string>-c</string>
-    <string>date '+%Y-%m-%d %H:%M:%S weekly catalog update'; /usr/bin/curl -sS --max-time 30 --retry 6 --retry-delay 10 --retry-connrefused -X POST -w ' -&gt; HTTP %{http_code}\n' http://127.0.0.1:$PORT/api/catalog/jobs/recent</string>
+    <string>date '+%Y-%m-%d %H:%M:%S weekly catalog update'; if [ -n "\$TRIPTYCH_TOKEN" ]; then printf 'Authorization: Bearer %s\n' "\$TRIPTYCH_TOKEN"; fi | /usr/bin/curl -sS --max-time 30 --retry 6 --retry-delay 10 --retry-connrefused -H @- -X POST -w ' -&gt; HTTP %{http_code}\n' http://$(xml_escape "$CALL_HOST"):$PORT/api/catalog/jobs/recent</string>
   </array>
+$token_env
   <key>StartCalendarInterval</key>
   <dict>
     <key>Weekday</key>
@@ -137,14 +187,6 @@ unload() {
   done
 }
 
-retire_old() {
-  local label
-  for label in "${OLD_LABELS[@]}"; do
-    unload "$label"
-    rm -f "$HOME/Library/LaunchAgents/$label.plist"
-  done
-}
-
 load() {
   local label="$1" plist="$2" i
   unload "$label"
@@ -159,10 +201,9 @@ case "${1:-}" in
   install)
     write_plist
     write_weekly_plist
-    retire_old
     load "$LABEL" "$PLIST"
     load "$WEEKLY_LABEL" "$WEEKLY_PLIST"
-    echo "起動しました: http://localhost:$PORT （ログ: $LOG）"
+    echo "起動しました: http://$CALL_HOST:$PORT （待ち受け: ${HOST}、ログ: ${LOG}）"
     printf '週1の差分更新: 毎週月曜 %d:%02d（ログ: %s、更新の中身は local/catalog-build-recent-*.log）\n' "$WEEKLY_HOUR" "$WEEKLY_MINUTE" "$WEEKLY_LOG"
     ;;
   restart)
@@ -181,9 +222,6 @@ case "${1:-}" in
     else
       echo "週1の差分更新は登録されていません（scripts/launchd.sh install）"
     fi
-    for label in "${OLD_LABELS[@]}"; do
-      if is_loaded "$label"; then echo "古い名前の登録が残っています: $label（scripts/launchd.sh install で外れます）"; fi
-    done
     ;;
   logs)
     tail -n "${2:-50}" "$LOG"
@@ -197,7 +235,6 @@ case "${1:-}" in
       if is_loaded "$label"; then launchctl bootout "$DOMAIN/$label" || true; fi
     done
     rm -f "$PLIST" "$WEEKLY_PLIST"
-    retire_old
     echo "止めて plist を消しました"
     ;;
   *)

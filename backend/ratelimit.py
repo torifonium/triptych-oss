@@ -1,8 +1,7 @@
 """Async token-bucket rate limiter.
 
 One instance is expected per source adapter (e.g. anilist: 60/min, narou: 1
-req/s, scrape sources: 1 req/s + concurrency 1) — see specs/mvp-core/design.md,
-"レート制御・キャッシュ".
+req/s, scrape sources: 1 req/s + concurrency 1).
 """
 
 from __future__ import annotations

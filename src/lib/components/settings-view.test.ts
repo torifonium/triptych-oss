@@ -238,6 +238,7 @@ describe('この app について', () => {
     ]);
     for (const s of DATA_SOURCES) expect(s.url).toMatch(/^https:\/\//);
     expect(DATA_SOURCES[2].note).toContain('JPRO');
+    expect(DATA_SOURCES[2].note).toContain('国立国会図書館サーチ API を利用');
   });
 
   it('版はビルド時に埋めた値。テスト（埋めていない）では dev', () => {
@@ -245,11 +246,32 @@ describe('この app について', () => {
   });
 });
 
-describe('AniList が無効な時の表示', () => {
-  it('同期ソースと出典から AniList を外す（有効なら全部）', () => {
-    expect(visibleSyncSources(SYNC_SOURCES, false)).not.toContain('anilist');
-    expect(visibleSyncSources(SYNC_SOURCES, true)).toEqual([...SYNC_SOURCES]);
-    expect(visibleDataSources(false).map((s) => s.name)).not.toContain('AniList');
-    expect(visibleDataSources(true)).toBe(DATA_SOURCES);
+describe('collector に無いソースの表示', () => {
+  const all = { anilist: true, syoboi: true };
+
+  it('有効なら全部', () => {
+    expect(visibleSyncSources(SYNC_SOURCES, all)).toEqual([...SYNC_SOURCES]);
+    expect(visibleDataSources(all)).toBe(DATA_SOURCES);
+  });
+
+  it('AniList が無効なら同期ソースと出典から AniList だけを外す', () => {
+    const features = { ...all, anilist: false };
+    expect(visibleSyncSources(SYNC_SOURCES, features)).toEqual(SYNC_SOURCES.filter((s) => s !== 'anilist'));
+    expect(visibleDataSources(features).map((s) => s.name)).not.toContain('AniList');
+    expect(visibleDataSources(features).map((s) => s.name)).toContain('しょぼいカレンダー');
+  });
+
+  it('しょぼいカレンダーが無効なら同期ソースと出典からしょぼいカレンダーだけを外す', () => {
+    const features = { ...all, syoboi: false };
+    expect(visibleSyncSources(SYNC_SOURCES, features)).toEqual(SYNC_SOURCES.filter((s) => s !== 'syoboi'));
+    expect(visibleDataSources(features).map((s) => s.name)).not.toContain('しょぼいカレンダー');
+    expect(visibleDataSources(features).map((s) => s.name)).toContain('AniList');
+  });
+
+  it('公開版（両方なし）は出典に AniList もしょぼいカレンダーも出さない', () => {
+    const names = visibleDataSources({ anilist: false, syoboi: false }).map((s) => s.name);
+    expect(names).not.toContain('AniList');
+    expect(names).not.toContain('しょぼいカレンダー');
+    expect(names).toContain('小説家になろう');
   });
 });

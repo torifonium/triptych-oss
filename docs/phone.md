@@ -24,19 +24,20 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 
 ### 2. collector を外向きに起動する
 
-常駐（[always-on.md](always-on.md)）の collector は `127.0.0.1` でしか待てず、トークンも受け取らない。同じポートを使うので、先に常駐を外す。
+`TRIPTYCH_HOST=0.0.0.0` は Mac のすべてのネットワークで待つ指定。1つのネットワークだけに絞りたい時は、そのネットワークでの Mac のアドレス（Tailscale ならアプリに出るアドレス）を入れる。
+
+常駐させる（[always-on.md](always-on.md)）なら、`install` の時にアドレスとトークンを付ける。入れ直す時も同じものを付ける。
 
 ```bash
-scripts/launchd.sh uninstall
+TRIPTYCH_HOST=0.0.0.0 TRIPTYCH_TOKEN='<1で作ったトークン>' scripts/launchd.sh install
 ```
 
-collector をモジュールとして起動する。`TRIPTYCH_HOST=0.0.0.0` は Mac のすべてのネットワークで待つ指定。1つのネットワークだけに絞りたい時は、そのネットワークでの Mac のアドレス（Tailscale ならアプリに出るアドレス）を入れる。
+常駐させないなら、collector をモジュールとして起動する。止めるまでターミナルを占有し、Mac を再起動したら自分で起動し直す。週1のカタログの更新も走らないので、設定画面の「差分更新を実行」を自分で押す（[catalog.md](catalog.md)）。常駐させている時は、同じポートを使うので先に `scripts/launchd.sh uninstall` で外す。
 
 ```bash
 TRIPTYCH_HOST=0.0.0.0 TRIPTYCH_PORT=8000 TRIPTYCH_TOKEN='<1で作ったトークン>' .venv/bin/python -m backend.app
 ```
 
-- この起動のしかたは止めるまでターミナルを占有し、Mac を再起動したら自分で起動し直す。週1のカタログの更新も走らないので、設定画面の「差分更新を実行」を自分で押す（[catalog.md](catalog.md)）
 - macOS のファイアウォールを有効にしていると、Python への接続を受け入れるか聞かれることがある
 - Mac のブラウザで開く時も、設定にトークンを入れる（下の 3 と同じ）
 
@@ -61,5 +62,5 @@ https で開ければ、上の制限は無くなる。triptych 自体は https �
 
 一つの手は Tailscale の Serve（tailnet の中だけに、Mac の中のサーバーを https で出す機能。インターネットに出す Funnel とは別）。Serve で `http://127.0.0.1:8000` を出せば、常駐させた collector をそのまま使える。設定は Tailscale の説明書に従う（このリポジトリには、その設定も手順の確認も入っていない）。
 
-- 常駐の collector はトークンを受け取らないので、tailnet の中の機器なら開ける。tailnet に入れる機器を自分のものだけにしておく
+- 常駐の collector をトークン無しで `127.0.0.1` に置いたまま Serve で出すと、tailnet の中の機器なら開ける。tailnet に入れる機器を自分のものだけにしておくか、`install` の時に `TRIPTYCH_TOKEN` を付ける
 - アドレスは Serve が出す https のアドレスになる。データは開くアドレスごとに別なので、http で使っていたデータは書き出して、https のアドレスで読み込む

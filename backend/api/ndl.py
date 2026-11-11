@@ -1,4 +1,4 @@
-"""`/api/ndl/*` routes (see specs/data-coverage/design.md, "Backend エンドポイント")."""
+"""`/api/ndl/*` routes."""
 
 from __future__ import annotations
 

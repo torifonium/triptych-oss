@@ -84,7 +84,7 @@
   onMount(refreshWorks);
 
   let anilist = $state(true);
-  onMount(() => subscribeFeatures((v) => (anilist = v)));
+  onMount(() => subscribeFeatures((f) => (anilist = f.anilist)));
   const searchingSources = $derived((anilist ? ['AniList'] : []).concat(['なろう', 'カクヨム', 'NDL']).join('・'));
 
   // 手元のカタログ（collector の SQLite）は速いので、外部ソースの検索を待つ間に先に出す

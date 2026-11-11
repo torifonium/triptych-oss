@@ -3,7 +3,7 @@
 import type { Edition, Source } from '../db/schema';
 import { statusLabel } from './labels';
 import { isTrackedEdition } from './release-view';
-import { anilistEnabled } from '../features';
+import { anilistEnabled, syoboiEnabled } from '../features';
 
 export type SourceRefUse =
   | 'sync' // Release の同期に使う
@@ -19,6 +19,7 @@ const PAPER_BOOKS: readonly Edition['mediaType'][] = ['light-novel', 'manga'];
 /** この Edition にその種類のソースを足した時、同期・検知でどう使われるか。 */
 export function sourceRefUse(edition: SourceRefEdition, source: Source): SourceRefUse {
   if (source === 'anilist' && !anilistEnabled()) return 'unused'; // AniList なしの版では使わない
+  if (source === 'syoboi' && !syoboiEnabled()) return 'unused'; // しょぼいカレンダーなしの版でも同じ
   switch (edition.mediaType) {
     case 'anime':
       if (source === 'syoboi') return edition.syncHints?.syoboiTid ? 'unused' : 'sync';

@@ -1,13 +1,13 @@
 """なろう小説API (https://api.syosetu.com/novelapi/api/) adapter.
 
 Normalizes raw なろう小説API responses into local DTOs. Raw JSON never leaves
-this module (see specs/mvp-core/design.md, "API Design").
+this module.
 
-- User-Agent: `triptych/0.1 (personal tracker)` (see design.md, "レート制御・キャッシュ")
+- User-Agent: `triptych/0.1 (personal tracker)`
 - Rate limit: 1 req/s, shared across `novel()` and `search()` for this source.
 - gzip: `Accept-Encoding: gzip` is sent explicitly; httpx decodes transparently.
 
-Facts verified against the live API (specs/data-coverage/design.md):
+Facts verified against the live API:
 - `title=1` limits the keyword match to the title (otherwise the synopsis is
   searched too and the real work drops out of the first page).
 - `type=re` keeps serialized works only (short stories are mostly reviews).

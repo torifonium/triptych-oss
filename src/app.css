@@ -233,7 +233,7 @@ textarea {
   }
 }
 
-/* ─── ボタン（specs/ui-consistency/design.md）: 小（既定）と標準の2つ、高さはどちらも 46px ─── */
+/* ─── ボタン: 小（既定）と標準の2つ、高さはどちらも 46px ─── */
 .btn {
   display: inline-flex;
   align-items: center;

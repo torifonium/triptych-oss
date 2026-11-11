@@ -94,16 +94,21 @@ TRIPTYCH_PORT=8000 .venv/bin/python -m backend.app
 | 名前 | 既定 | 効き目 |
 |---|---|---|
 | `TRIPTYCH_TOKEN` | 無し | 付けると、`/api/` で始まるリクエストは `Authorization: Bearer <値>` が一致しない限り 401 になる。画面そのもの（`/`）はトークン無しで開ける。画面の側は、設定（SETTINGS）の「collector 接続」の「Bearer トークン」に同じ値を入れる |
-| `TRIPTYCH_HOST` | `127.0.0.1` | 待ち受けるアドレス。`python -m backend.app` で起動した時だけ効く |
+| `TRIPTYCH_HOST` | `127.0.0.1` | 待ち受けるアドレス。`python -m backend.app` と `scripts/launchd.sh install` で効く（`npm run api` では効かない） |
 | `TRIPTYCH_PORT` | `8787`（`python -m backend.app`）／`8000`（`scripts/launchd.sh`） | 待ち受けるポート。`python -m backend.app` と `scripts/launchd.sh install` で効く |
 | `TRIPTYCH_CATALOG_DB` | `backend/catalog.db` | カタログの SQLite ファイルの場所。collector とカタログを作るコマンドの両方に同じ値を渡す |
 | `TRIPTYCH_ANILIST` | 無し | `0` で AniList を使う部分を切る。公開版には AniList の部品が無いので、付けなくても切れている（[anilist.md](anilist.md)） |
+| `TRIPTYCH_SYOBOI` | 無し | `0` でしょぼいカレンダーを使う部分を切る。公開版には部品が無いので、付けなくても切れている（[syoboi.md](syoboi.md)） |
 
-collector が今どの働きを使えるかは `GET /api/health` の `features` に出る（公開版では `"anilist": false`）。同じ応答の `errors` には、データ元ごとの直近のエラーが出る。
+`scripts/launchd.sh install` で常駐させる時は、install の時に付けた `TRIPTYCH_HOST`・`TRIPTYCH_PORT`・`TRIPTYCH_TOKEN`・`TRIPTYCH_CATALOG_DB`・`TRIPTYCH_ANILIST`・`TRIPTYCH_SYOBOI` が常駐の collector に渡る（[always-on.md](always-on.md)）。
+
+collector が今どの働きを使えるかは `GET /api/health` の `features` に出る（公開版では `"anilist": false` と `"syoboi": false`）。同じ応答の `errors` には、データ元ごとの直近のエラーが出る。
 
 ```bash
 curl http://127.0.0.1:8000/api/health
 ```
+
+`TRIPTYCH_TOKEN` を付けて起動した時は、`/api/health` にもトークンが要る（`curl -H 'Authorization: Bearer <トークン>' …`）。
 
 ## ポート
 
@@ -111,7 +116,7 @@ curl http://127.0.0.1:8000/api/health
 |---|---|---|
 | `npm run api` | `127.0.0.1:8000` | `package.json` の `api` を書き換えるか、`python -m backend.app` を使う |
 | `.venv/bin/python -m backend.app` | `127.0.0.1:8787` | `TRIPTYCH_HOST`・`TRIPTYCH_PORT` |
-| `scripts/launchd.sh install`（常駐） | `127.0.0.1:8000` | `TRIPTYCH_PORT`。アドレスは `127.0.0.1` のまま |
+| `scripts/launchd.sh install`（常駐） | `127.0.0.1:8000` | install の時の `TRIPTYCH_HOST`・`TRIPTYCH_PORT` |
 | `npm run dev`（画面の開発用） | `localhost:5173` | `/api` は `127.0.0.1:8000` へ転送する |
 
 同じポートで2つ起動すると、後から起動した方が失敗する。常駐させている時は `npm run api` を使わない。
@@ -121,7 +126,7 @@ curl http://127.0.0.1:8000/api/health
 | 場所 | 中身 |
 |---|---|
 | `dist/` | ビルドした画面 |
-| `backend/cache.db` | 各データ元の応答のキャッシュ（SQLite）と、しょぼいカレンダーへ最後に問い合わせた時刻 |
+| `backend/cache.db` | 各データ元の応答のキャッシュ（SQLite） |
 | `backend/catalog.db` | カタログ（SQLite）。作り方は [catalog.md](catalog.md) |
 | `local/` | カタログの更新のログ（`catalog-build-recent-<日時>.log`）、更新を1つずつに絞るためのロックファイル、カタログの書き出し |
 | `~/Library/Logs/triptych/` | 常駐させた時の collector と週1の更新のログ（[always-on.md](always-on.md)） |

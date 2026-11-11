@@ -1,7 +1,7 @@
 """SQLite-backed TTL cache for external source responses.
 
 The collector holds no user data; this cache exists purely to avoid hammering
-external sources (see specs/mvp-core/design.md, "レート制御・キャッシュ").
+external sources.
 """
 
 from __future__ import annotations

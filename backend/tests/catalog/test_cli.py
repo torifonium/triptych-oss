@@ -85,9 +85,18 @@ def enabled_sources() -> list[str]:
     return list(cli.available_sources())
 
 
-def test_with_anilist_enabled_the_sources_start_as_before(monkeypatch):
+def test_with_every_source_installed_the_sources_start_as_before(monkeypatch):
     monkeypatch.setattr(features, "anilist_enabled", lambda: True)
+    monkeypatch.setattr(features, "syoboi_enabled", lambda: True)
+    monkeypatch.setattr(features, "module_installed", lambda name: True)
     assert list(cli.available_sources()) == ["anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro"]
+
+
+def test_the_public_copy_starts_with_the_sources_it_ships(monkeypatch):
+    monkeypatch.delenv(features.ANILIST_ENV_VAR, raising=False)
+    monkeypatch.delenv(features.SYOBOI_ENV_VAR, raising=False)
+    monkeypatch.setattr(features, "module_installed", lambda name: False)
+    assert list(cli.available_sources()) == ["narou", "kakuyomu", "ndl", "jpro"]
 
 
 def test_plain_build_runs_every_source_without_any_recent_flag(harvesters, catalog):
@@ -129,11 +138,11 @@ def test_recent_build_records_its_own_meta_and_keeps_the_full_builds_result(harv
 
 
 def test_recent_build_takes_source_limit_and_no_link(harvesters, catalog):
-    cli.main(["build", "--recent", "--source", "ndl,syoboi", "--limit", "5", "--no-link"])
+    cli.main(["build", "--recent", "--source", "ndl,narou", "--limit", "5", "--no-link"])
 
     assert harvesters.calls == [
         {"source": "ndl", "limit": 5, "recent": True},
-        {"source": "syoboi", "limit": 5, "recent": True},
+        {"source": "narou", "limit": 5, "recent": True},
     ]
     assert harvesters.linked == []
 
@@ -164,12 +173,12 @@ def test_fresh_forgets_the_resume_state_and_recent_keeps_it(harvesters, catalog)
 
 
 def test_a_source_that_raises_does_not_stop_the_others(harvesters, catalog, capsys):
-    harvesters.fail = {"syoboi"}
+    harvesters.fail = {"narou"}
 
     cli.main(["build", "--recent", "--no-link"])
 
     assert harvesters.sources == enabled_sources()
-    failed = meta(catalog, "harvest:syoboi:recent_result")
+    failed = meta(catalog, "harvest:narou:recent_result")
     assert failed["fetched"] == 0 and "RuntimeError: boom" in failed["errors"][0]
     assert meta(catalog, "harvest:ndl:recent_result")["fetched"] == 3
     assert "! RuntimeError: boom" in capsys.readouterr().out
@@ -203,16 +212,16 @@ def test_a_job_child_runs_under_the_lock_it_inherited(harvesters, catalog, lock_
     held = lock.acquire(lock_dir)
     monkeypatch.setenv(lock.HELD_ENV, "1")
     try:
-        assert cli.main(["build", "--source", "syoboi"]) == 0
+        assert cli.main(["build", "--source", "narou"]) == 0
     finally:
         import os
 
         os.close(held)
-    assert harvesters.sources == ["syoboi"]
+    assert harvesters.sources == ["narou"]
 
 
 def test_the_lock_is_released_when_the_command_ends(harvesters, catalog, lock_dir):
-    assert cli.main(["build", "--source", "syoboi"]) == 0
+    assert cli.main(["build", "--source", "narou"]) == 0
     again = lock.acquire(lock_dir)
     assert again is not None
     import os
@@ -235,6 +244,7 @@ def test_reading_commands_do_not_take_the_lock(catalog, lock_dir):
 
 def test_disabled_anilist_drops_out_of_the_sources_and_is_rejected_by_name(monkeypatch, harvesters, catalog):
     monkeypatch.setattr(features, "anilist_enabled", lambda: False)
+    monkeypatch.setattr(features, "syoboi_enabled", lambda: True)  # the stub harvester stands in for its module
     assert list(cli.available_sources()) == ["syoboi", "narou", "kakuyomu", "ndl", "jpro"]
 
     assert cli.main(["build", "--no-link"]) == 0
@@ -244,15 +254,28 @@ def test_disabled_anilist_drops_out_of_the_sources_and_is_rejected_by_name(monke
     assert stop.value.code == 2
 
 
-def test_the_env_switch_and_a_missing_harvester_both_drop_anilist(monkeypatch):
-    monkeypatch.setenv(features.ANILIST_ENV_VAR, "0")
-    assert "anilist" not in cli.available_sources()
-
-    monkeypatch.delenv(features.ANILIST_ENV_VAR)
-    monkeypatch.setattr(features, "module_installed", lambda name: name != "backend.catalog.harvest.anilist")
-    assert "anilist" not in cli.available_sources()
+@pytest.mark.parametrize(
+    ("source", "env_var"),
+    [("anilist", features.ANILIST_ENV_VAR), ("syoboi", features.SYOBOI_ENV_VAR)],
+)
+def test_the_env_switch_and_a_missing_harvester_both_drop_an_optional_source(monkeypatch, source, env_var):
     monkeypatch.setattr(features, "module_installed", lambda name: True)
-    assert "anilist" in cli.available_sources()
+    monkeypatch.setenv(env_var, "0")
+    assert source not in cli.available_sources()
+
+    monkeypatch.delenv(env_var)
+    monkeypatch.setattr(features, "module_installed", lambda name: name != f"backend.catalog.harvest.{source}")
+    assert source not in cli.available_sources()
+    monkeypatch.setattr(features, "module_installed", lambda name: True)
+    assert source in cli.available_sources()
+
+
+def test_disabled_syoboi_is_rejected_by_name(monkeypatch, harvesters, catalog):
+    monkeypatch.setattr(features, "syoboi_enabled", lambda: False)
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["build", "--source", "syoboi"])
+    assert stop.value.code == 2
+    assert harvesters.calls == []
 
 
 def test_a_source_whose_module_cannot_be_imported_does_not_stop_the_others(monkeypatch, harvesters, catalog, capsys):

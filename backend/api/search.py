@@ -4,8 +4,7 @@ Runs the AniList, なろう, カクヨム and NDL (books) searches in parallel v
 `asyncio.gather` and merges the results into a single list. A source that
 raises `SourceUnavailable` (or any other error) is skipped rather than
 failing the whole request — the endpoint always returns whatever partial
-results are available, plus per-source error info (see
-specs/mvp-core/design.md, "API Design (Collector)" / US-005). Every
+results are available, plus per-source error info. Every
 `SourceUnavailable` is also recorded for `/api/health`.
 
 When `q` is itself a pointer to one work — a なろう URL or ncode, a カクヨム URL,

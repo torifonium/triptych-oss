@@ -1,4 +1,4 @@
-// Sync Engine（仕様は specs/data-coverage/design.md「F2」）。
+// Sync Engine。
 // status.svelte.ts は import しない（vitest は svelte プラグインを通さず `$state` が未定義になる）。
 
 import { ApiError, apiGet } from '../api';
@@ -33,7 +33,7 @@ import {
 import { isPastRelease, isValidYmd, todayJst } from '../dates';
 import { preferences } from '../preferences';
 import { runDetection } from './detect';
-import { anilistEnabled } from '../features';
+import { anilistEnabled, syoboiEnabled } from '../features';
 
 // ---------------------------------------------------------------------------
 // Collector DTO（backend/dto.py の写し。型生成の仕組みは無いのでここに置く）
@@ -209,8 +209,13 @@ async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promis
 
   const prefs = preferences.all();
   const aniEnabled = anilistEnabled();
-  // AniList が無効なら同期も検知も走らせない
-  const sources = { ...prefs.syncSources, ...opts.sources, ...(aniEnabled ? {} : { anilist: false }) };
+  // collector に無いソースは走らせない（AniList が無効なら検知も）
+  const sources = {
+    ...prefs.syncSources,
+    ...opts.sources,
+    ...(aniEnabled ? {} : { anilist: false }),
+    ...(syoboiEnabled() ? {} : { syoboi: false }),
+  };
   const editions = (await listEditions(database)).filter((e) => TRACKED_STATUSES.includes(e.status));
   const works = new Map((await listWorks(database)).map((w) => [w.id, w]));
   const plan = planTasks(editions, works, (source) => sources[source] !== false);

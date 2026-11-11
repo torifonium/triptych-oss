@@ -21,10 +21,14 @@ Facts verified against the live API (2026-10-14):
 Slices are `genre:<code>`. A slice's `cursor` is the next `st` to request, so an
 interrupted run resumes inside a genre. 1 req/s.
 
-`recent=True` (`build --recent`) re-asks only the top RECENT_PAGES windows of every
-genre (the works readers look at, whose episode counts and status change), whether
-or not the full slice is done. It keeps its own slice records, `recent:genre:<code>`,
+`recent=True` (`build --recent`) re-asks the top RECENT_PAGES windows of every genre,
+whether or not the full slice is done. That is every window the API allows, so a weekly
+recent run refreshes every なろう row before it is two weeks old (see Retention). It keeps its own slice records, `recent:genre:<code>`,
 and starts from `st=1` every time: the full slice's cursor and state are not touched.
+
+Retention: the API's notes ask that fetched data be refreshed or deleted within two weeks at the
+latest (MAX_AGE). Every run, full or recent, ends by deleting the なろう rows fetched before that, and a
+full run re-asks a genre whose slice finished before that instead of skipping it.
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ import gzip
 import json
 import sqlite3
 import zlib
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any, Callable, Optional
 
 import httpx
@@ -47,9 +51,10 @@ REQUEST_INTERVAL = 1.0  # seconds between requests (1 req/s)
 PAGE_SIZE = 500  # API maximum for `lim`
 MAX_START = 2000  # API maximum for `st`
 GZIP_LEVEL = 5
-RECENT_PAGES = 2  # `build --recent`: the top 2 x 500 of each genre
+RECENT_PAGES = 5  # `build --recent`: st=1, 501, 1001, 1501, 2000 — every window the API allows
 RECENT_PREFIX = "recent:"  # slice keys of a recent run: recent:genre:<code>
 RESPONSE_FIELDS = "t-n-w-bg-g-k-gf-gl-e-ga-gp-f"
+MAX_AGE = timedelta(days=14)  # refresh or delete what was fetched within two weeks (API notes)
 
 # Official genre codes (https://dev.syosetu.com/man/api/, "genre").
 GENRES: dict[int, str] = {
@@ -192,6 +197,18 @@ def following_start(st: int, lim: int) -> Optional[int]:
     return min(st + lim, MAX_START)
 
 
+def _done_since(conn: sqlite3.Connection, key: str, cutoff: datetime) -> bool:
+    """The full slice finished at or after `cutoff` (an older finish is due again)."""
+    state = db.slice_status(conn, SOURCE, key)
+    if state is None or state["status"] != "done":
+        return False
+    try:
+        finished = datetime.fromisoformat(state["updated_at"])
+    except (TypeError, ValueError):
+        return False
+    return finished >= cutoff
+
+
 def _resume_start(cursor: Optional[str]) -> int:
     value = _to_int(cursor)
     if value is None or not 1 <= value <= MAX_START:
@@ -290,14 +307,16 @@ async def harvest(
 ) -> HarvestResult:
     """Top-rated serials of every genre into `entries`. `limit` caps the rows of this run.
 
-    `recent`: only the top RECENT_PAGES windows of each genre, done slices or not.
+    `recent`: the top RECENT_PAGES windows of each genre, done slices or not.
+    Either way the run ends by deleting the rows fetched more than MAX_AGE ago.
     """
     result = HarvestResult(source=SOURCE)
     pacer = Pacer(REQUEST_INTERVAL, clock)
+    cutoff = clock.now() - MAX_AGE
     for code in GENRES:
         if limit is not None and result.fetched >= limit:
             break
-        if not recent and db.is_slice_done(conn, SOURCE, slice_key(code)):
+        if not recent and _done_since(conn, slice_key(code), cutoff):
             result.slices_skipped += 1
             continue
         keep_going = await _harvest_genre(
@@ -305,4 +324,7 @@ async def harvest(
         )
         if not keep_going:
             break
+    removed = db.delete_stale_entries(conn, SOURCE, before=cutoff)
+    if removed:
+        log(f"  removed {removed} rows fetched more than {MAX_AGE.days} days ago")
     return result

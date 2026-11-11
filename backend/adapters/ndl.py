@@ -1,6 +1,6 @@
 """国会図書館サーチ (NDL Search) OpenSearch adapter — paper volumes per series.
 
-One request per series (see specs/data-coverage/design.md, "決定事項"):
+One request per series:
 `title=<title>&mediatype=books&from=<this year - 2>&cnt=500`, cached 6h
 (`refresh` skips the cache). NDL does not return records in date order, so
 every record is parsed, filtered and sorted newest-first before the result

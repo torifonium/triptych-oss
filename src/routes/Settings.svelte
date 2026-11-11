@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { subscribeFeatures } from '../lib/features';
+  import { reloadFeatures, subscribeFeatures, type Features } from '../lib/features';
   import {
     BookOpen,
     CalendarDays,
@@ -139,9 +139,10 @@
   );
 
   const usageText = $derived(storageInfo ? formatUsage(storageInfo) : '…');
-  let anilist = $state(true);
-  onMount(() => subscribeFeatures((v) => (anilist = v)));
-  const shownSyncSources = $derived(visibleSyncSources(SYNC_SOURCES, anilist));
+  let features = $state<Features>({ anilist: true, syoboi: true });
+  onMount(() => subscribeFeatures((f) => (features = f)));
+  const anilist = $derived(features.anilist);
+  const shownSyncSources = $derived(visibleSyncSources(SYNC_SOURCES, features));
   const enabledSourceCount = $derived(shownSyncSources.filter((s) => prefs.syncSources[s]).length);
 
   // ─── Library（新着・却下した検知・作品数） ───
@@ -476,18 +477,21 @@
 
   function onApiBaseBlur() {
     setApiBase(apiBase.trim());
+    void reloadFeatures();
   }
 
   function onTokenSave() {
     setApiToken(tokenDraft.trim());
     tokenConfigured = !!tokenDraft.trim();
     tokenDraft = '';
+    void reloadFeatures();
   }
 
   function onTokenClear() {
     setApiToken('');
     tokenConfigured = false;
     tokenDraft = '';
+    void reloadFeatures();
   }
 
   function onSelectTheme(pref: ThemePref) {
@@ -962,7 +966,7 @@
           {/if}
         </div>
       {:else}
-        <p class="note">新しい刊行・今年以降のアニメ・上位の Web 小説だけを取り直します。終わると件数を読み直します。</p>
+        <p class="note">新しい刊行と近刊、Web 小説の上位だけを取り直します。終わると件数を読み直します。</p>
       {/if}
     </section>
 
@@ -1087,7 +1091,7 @@
 
       {@render sub('データの出典')}
       <ul class="rows">
-        {#each visibleDataSources(anilist) as source (source.url)}
+        {#each visibleDataSources(features) as source (source.url)}
           <li class="row source-row">
             <span class="row-body">
               <a class="ext-link" href={source.url} target="_blank" rel="noopener noreferrer">

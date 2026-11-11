@@ -1,4 +1,4 @@
-// Detection Engine（仕様は specs/data-coverage/design.md「F2」/ requirements.md US-103）。
+// Detection Engine（アニメ化・続編の検知。AniList の部品がある時だけ動く）。
 // 経路: sequel（追跡中アニメの SEQUEL）→ relation（原作の ADAPTATION）→ どちらも ID が無い Work だけ title。
 
 import { apiGet } from '../api';

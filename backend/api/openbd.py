@@ -1,4 +1,4 @@
-"""`/api/openbd/*` routes (see specs/mvp-core/design.md, "API Design")."""
+"""`/api/openbd/*` routes."""
 
 from __future__ import annotations
 

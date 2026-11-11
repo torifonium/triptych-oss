@@ -1,5 +1,5 @@
 // 表紙の出どころと「文字の表紙」に組む文字を決める純関数群。
-// 色は表紙の画像だけが持つ（specs/cover-design）。画像が無い・壊れている時は文字の表紙で代える。
+// 色は表紙の画像だけが持つ。画像が無い・壊れている時は文字の表紙で代える。
 
 import type { Edition, MediaType, Work, WorkOrigin } from '../db/schema';
 import { MEDIA_TYPE_LABELS } from './labels';

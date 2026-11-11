@@ -1,6 +1,6 @@
 """Catalog CLI.
 
-    python -m backend.catalog build [--source anilist,syoboi,...] [--limit N] [--fresh | --recent] [--no-link]
+    python -m backend.catalog build [--source narou,ndl,...] [--limit N] [--fresh | --recent] [--no-link]
     python -m backend.catalog link
     python -m backend.catalog export [--format csv|json|both] [--out local/catalog]
     python -m backend.catalog stats
@@ -28,15 +28,19 @@ from . import db, lock
 from .runtime import DEFAULT_TIMEOUT, HarvestResult, RealClock
 
 ALL_SOURCES = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro")
+OPTIONAL_SOURCES = ("anilist", "syoboi")  # each needs features.<name>_enabled() and its harvester module
 REPO_DIR = Path(__file__).resolve().parents[2]
 LOCAL_DIR = REPO_DIR / "local"  # the lock shared with the job API; read at call time so tests can point it elsewhere
 
 
+def _optional_source_ready(source: str) -> bool:
+    enabled = getattr(features, f"{source}_enabled")  # looked up per call so tests can patch the switch
+    return enabled() and features.module_installed(f"backend.catalog.harvest.{source}")
+
+
 def available_sources() -> tuple[str, ...]:
-    """Sources that are installed and enabled (anilist drops out when disabled or its harvester is absent)."""
-    if features.anilist_enabled() and features.module_installed("backend.catalog.harvest.anilist"):
-        return ALL_SOURCES
-    return tuple(s for s in ALL_SOURCES if s != "anilist")
+    """Sources that are installed and enabled (anilist / syoboi drop out when disabled or their harvester is absent)."""
+    return tuple(s for s in ALL_SOURCES if s not in OPTIONAL_SOURCES or _optional_source_ready(s))
 
 
 SOURCES = available_sources()  # import-time snapshot; main() re-reads available_sources()

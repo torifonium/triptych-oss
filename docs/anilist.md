@@ -28,7 +28,7 @@ AniList の部品が入っているかどうかで、collector と画面の働�
 
 - `backend/features.py` の `anilist_enabled()` は、`backend.adapters.anilist` というモジュールが読み込めて、環境変数 `TRIPTYCH_ANILIST` が `0` でない時だけ「使える」と答える
 - 使える時、`backend/app.py` は `backend/api/anilist.py` の `router`（FastAPI の `APIRouter`）を登録し、`GET /api/health` の `features.anilist` を `true` にする
-- 画面は起動した時に `/api/health` を1回読み、`features.anilist` が `true` なら AniList の検索・同期・アニメ化の検知と、その設定と出典を出す（`src/lib/features.ts`）
+- 画面は起動した時と、設定で接続先やトークンを変えた時に `/api/health` を読み、`features.anilist` が `true` なら AniList の検索・同期・アニメ化の検知と、その設定と出典を出す（`src/lib/features.ts`）
 
 足すのは次の2つのファイル。
 
@@ -56,7 +56,7 @@ AniList の部品が入っているかどうかで、collector と画面の働�
 ## 足すと使える働き
 
 - 検索でアニメを引く。AniList の作品の URL を入れて1作を直接引く。アニメから原作の候補を出す
-- 同期で、アニメの次の話・放送開始日・放送の状態・表紙を取る。放送が終わった期には、しょぼいカレンダーへの問い合わせを省く
+- 同期で、アニメの次の話・放送開始日・放送の状態・表紙を取る。しょぼいカレンダーも足していれば（[syoboi.md](syoboi.md)）、放送が終わった期にはしょぼいカレンダーへの問い合わせを省く
 - アニメ化の検知（追っているアニメの続編、原作から辿るアニメ化、題名が合うアニメ）
 - 設定の、AniList の同期の切り替え、検知の欄、出典の AniList
 

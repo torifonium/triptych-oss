@@ -14,7 +14,7 @@ import { resetFeaturesForTest } from '../features';
 import { errorMessage, runSync } from './engine';
 import { ApiError } from '../api';
 
-// AniList なしの版（公開版）と同じ状態で動かす。AniList が絡むテストは engine.anilist.test.ts
+// 公開版（AniList・しょぼいカレンダーなし）と同じ状態で動かす。
 let db: TriptychDB;
 let dbCounter = 0;
 
@@ -359,7 +359,7 @@ describe('runSync: Web 小説（なろう・カクヨム）', () => {
   });
 });
 
-describe('runSync: AniList なし', () => {
+describe('runSync: AniList・しょぼいカレンダーなし', () => {
   const off = (database: TriptychDB) => runSync({ database, force: true, now: () => NOW });
 
   it('/api/anilist を一度も呼ばず、anilist・detect のエラーも残さない', async () => {
@@ -387,6 +387,26 @@ describe('runSync: AniList なし', () => {
 
     expect(callsTo(calls, '/api/anilist')).toHaveLength(0);
     expect(result.errors.detect).toBeUndefined();
+  });
+
+  it('しょぼいカレンダーの無い collector には、設定で ON にしても問い合わせない', async () => {
+    await setup('アニメ', { mediaType: 'anime', title: 'A' });
+    const calls = mockFetch({});
+
+    const result = await runSync({ database: db, force: true, now: () => NOW, sources: { syoboi: true } });
+
+    expect(callsTo(calls, '/api/syoboi')).toHaveLength(0);
+    expect(result.errors.syoboi).toBeUndefined();
+  });
+
+  it('しょぼいカレンダーのある collector には、アニメの版ごとに問い合わせる', async () => {
+    resetFeaturesForTest({ anilist: false, syoboi: true });
+    await setup('アニメ', { mediaType: 'anime', title: 'A' });
+    const calls = mockFetch({});
+
+    await runSync({ database: db, force: true, now: () => NOW });
+
+    expect(callsTo(calls, '/api/syoboi/title')).toHaveLength(1);
   });
 
   it('全部 OFF でもエラーにせず、同期した時刻を進める', async () => {

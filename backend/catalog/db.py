@@ -172,6 +172,28 @@ def mark_slice(
     conn.commit()
 
 
+def delete_stale_entries(conn: sqlite3.Connection, source: str, *, before: datetime) -> int:
+    """Deletes the `source` rows last fetched before `before`, with their links, relations, cluster rows and
+    search text (the linker rebuilds the clusters). Returns how many rows went."""
+    conn.execute("DROP TABLE IF EXISTS temp.stale_entries")
+    conn.execute(
+        "CREATE TEMP TABLE stale_entries AS SELECT id FROM entries "
+        "WHERE source = ? AND julianday(fetched_at) < julianday(?)",
+        (source, before.astimezone(timezone.utc).isoformat()),
+    )
+    count = conn.execute("SELECT COUNT(*) FROM temp.stale_entries").fetchone()[0]
+    if count:
+        stale = "(SELECT id FROM temp.stale_entries)"
+        conn.execute(f"DELETE FROM links WHERE a_id IN {stale} OR b_id IN {stale}")
+        conn.execute(f"DELETE FROM relations WHERE from_id IN {stale}")
+        conn.execute(f"DELETE FROM clusters WHERE entry_id IN {stale}")
+        conn.execute(f"DELETE FROM entries_fts WHERE entry_id IN {stale}")
+        conn.execute(f"DELETE FROM entries WHERE id IN {stale}")
+    conn.execute("DROP TABLE temp.stale_entries")
+    conn.commit()
+    return count
+
+
 def reset_source(conn: sqlite3.Connection, source: str) -> None:
     """Forgets resume state so the next run re-fetches every slice (rows are kept and updated)."""
     conn.execute("DELETE FROM harvest_state WHERE source = ?", (source,))

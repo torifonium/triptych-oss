@@ -2,6 +2,7 @@
 
 import type { CatalogSourceCount } from '../catalog/types';
 import { formatJstDateTime } from '../catalog/view';
+import type { Features } from '../features';
 import type { AutoSyncMode, StartScreen, SyncSourceName } from '../preferences';
 
 // vite.config.ts の define がビルド時に埋める（テストでは未定義）
@@ -145,14 +146,15 @@ export const SYNC_SOURCE_LABELS: Record<SyncSourceName, { name: string; what: st
   kakuyomu: { name: 'カクヨム', what: 'Web 小説の更新' },
 };
 
-/** 設定に出す同期ソース。AniList が無効なら外す。 */
-export function visibleSyncSources<T extends string>(sources: readonly T[], anilist: boolean): T[] {
-  return sources.filter((s) => anilist || s !== 'anilist');
+/** 設定に出す同期ソース。collector に無いソース（AniList・しょぼいカレンダー）は外す。 */
+export function visibleSyncSources<T extends string>(sources: readonly T[], features: Features): T[] {
+  return sources.filter((s) => (s !== 'anilist' || features.anilist) && (s !== 'syoboi' || features.syoboi));
 }
 
-/** 出典の一覧。AniList が無効なら外す。 */
-export function visibleDataSources(anilist: boolean): readonly DataSource[] {
-  return anilist ? DATA_SOURCES : DATA_SOURCES.filter((d) => d.name !== 'AniList');
+/** 出典の一覧。collector に無いソースは外す。 */
+export function visibleDataSources(features: Features): readonly DataSource[] {
+  if (features.anilist && features.syoboi) return DATA_SOURCES;
+  return DATA_SOURCES.filter((d) => !d.feature || features[d.feature]);
 }
 
 export const START_SCREEN_LABELS: Record<StartScreen, string> = {
@@ -223,15 +225,22 @@ export interface DataSource {
   url: string;
   /** 何に使っているか。 */
   note: string;
+  /** collector にこの機能がある時だけ出す。 */
+  feature?: keyof Features;
 }
 
 export const DATA_SOURCES: readonly DataSource[] = [
-  { name: 'AniList', url: 'https://anilist.co/', note: 'アニメ・原作の作品情報、放送予定、アニメ化検知' },
-  { name: 'しょぼいカレンダー', url: 'https://cal.syoboi.jp/', note: '放送局・配信の予定' },
+  {
+    name: 'AniList',
+    url: 'https://anilist.co/',
+    note: 'アニメ・原作の作品情報、放送予定、アニメ化検知',
+    feature: 'anilist',
+  },
+  { name: 'しょぼいカレンダー', url: 'https://cal.syoboi.jp/', note: '放送局・配信の予定', feature: 'syoboi' },
   {
     name: '国立国会図書館サーチ（NDL Search）',
     url: 'https://ndlsearch.ndl.go.jp/',
-    note: '文庫・漫画の刊行情報（出版情報登録センター JPRO の近刊情報を含む）',
+    note: '国立国会図書館サーチ API を利用。文庫・漫画の刊行情報（出版情報登録センター JPRO の近刊情報を含む）',
   },
   { name: '小説家になろう', url: 'https://syosetu.com/', note: 'Web 小説の更新' },
   { name: 'カクヨム', url: 'https://kakuyomu.jp/', note: 'Web 小説の更新' },

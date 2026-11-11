@@ -4,7 +4,6 @@
 // - 初回起動時に navigator.storage.persist() を要求し、結果を meta に記録する
 // - ホーム画面未追加（display-mode: standalone でない）を検出し、
 //   促しバナー表示用のフラグを公開する
-// (specs/mvp-core/design.md の Deployment / iOS ストレージ保全 節を参照)
 
 import { db } from './db/schema'
 

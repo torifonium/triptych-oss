@@ -96,9 +96,18 @@ describe('AniList が無効な時', () => {
   afterEach(() => resetFeaturesForTest(true));
 
   it('anilist の参照は同期にも検知にも使わない', () => {
-    resetFeaturesForTest(false);
+    resetFeaturesForTest({ anilist: false });
     for (const type of ['anime', 'web-novel', 'light-novel', 'manga'] as const) {
       expect(sourceRefUse(edition(type), 'anilist')).toBe('unused');
     }
+  });
+});
+
+describe('しょぼいカレンダーが無効な時', () => {
+  afterEach(() => resetFeaturesForTest(true));
+
+  it('syoboi の参照は TID が未確定でも同期に使わない', () => {
+    resetFeaturesForTest({ syoboi: false });
+    expect(sourceRefUse(edition('anime'), 'syoboi')).toBe('unused');
   });
 });

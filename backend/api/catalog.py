@@ -4,7 +4,6 @@ Read-only: every request opens the catalog DB on its own with `mode=ro`, so
 the batch commands (`python -m backend.catalog build / link`) can keep writing
 to it. When the file does not exist yet, `/stats` answers `ready: false` and
 the other endpoints answer 404 `{"detail": "catalog not built"}`.
-See specs/catalog/design.md ("API").
 """
 
 from __future__ import annotations

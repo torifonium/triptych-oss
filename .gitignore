@@ -31,3 +31,6 @@ __pycache__/
 backend/catalog.db
 backend/catalog.db-wal
 backend/catalog.db-shm
+
+# Written by the app at run time (logs, locks, exports)
+local/

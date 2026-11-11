@@ -2,7 +2,7 @@
 
 All source adapters normalize their raw responses into these shapes before
 returning them to the client. Raw HTML / GraphQL / JSON payloads never leave
-the collector process (see specs/mvp-core/design.md, "API Design").
+the collector process.
 """
 
 from __future__ import annotations
@@ -155,6 +155,7 @@ class AdapterErrorInfo(BaseModel):
 
 class FeaturesInfo(BaseModel):
     anilist: bool = True
+    syoboi: bool = True
 
 
 class HealthResponse(BaseModel):
