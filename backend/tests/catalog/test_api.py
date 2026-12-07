@@ -507,9 +507,10 @@ def test_sort_upcoming_uses_the_japanese_calendar_day(built, client, monkeypatch
 
 def test_sort_upcoming_against_the_real_clock(built, client):
     today = timeutil.today_jst()
+    # B1 is "2026-12-01 (month)": it stays ahead until the month ends, so compare its period end
     expected = sorted(
         (nd, cid)
-        for cid, nd in {A100: "2026-10-20", A300: TODAY, A400: "2027-01-04", A500: "2026-10-13", B1: "2026-12-01"}.items()
+        for cid, nd in {A100: "2026-10-20", A300: TODAY, A400: "2027-01-04", A500: "2026-10-13", B1: "2026-12-31"}.items()
         if nd >= today
     )
     assert works(client, sort="upcoming") == [cid for _, cid in expected]
