@@ -1,5 +1,7 @@
 // Catalog API shapes (`/api/catalog/*`). Mirrors backend/catalog/dto.py.
 
+import type { FilmTicket } from '../watch/types';
+
 export type CatalogKind = 'anime' | 'manga' | 'novel' | 'web-novel' | 'book';
 export type CatalogSort = 'popularity' | 'recent' | 'upcoming' | 'title';
 export type CatalogPrecision = 'day' | 'month' | 'year';
@@ -134,6 +136,9 @@ export interface CatalogEvent {
   popularity?: number | null;
   /** 取得した次の話のあと、同じ枠で毎週あると見込んだ話（放送休止などでずれることがある）。 */
   estimated?: boolean;
+  /** event = episode の時の話数と全話数（古い collector は返さない）。 */
+  episode?: number | null;
+  total?: number | null;
 }
 
 export interface CatalogEventPage {
@@ -146,4 +151,62 @@ export interface CatalogEventQuery {
   from: string; // YYYY-MM-DD
   to: string; // YYYY-MM-DD（from から最大 62 日）
   kinds?: CatalogEventKind[];
+}
+
+// ---------------------------------------------------------------------------
+// 来期のアニメ（GET /api/catalog/season。形は specs/next-season/design.md が正）
+// ---------------------------------------------------------------------------
+
+export interface SeasonVideo {
+  id: string;
+  title: string | null;
+  channel?: string | null;
+  kind: string;
+  origin: 'auto' | 'manual' | 'anilist';
+  /** false: 前の期・別作品（劇場版など）の映像 */
+  current: boolean;
+}
+
+export interface SeasonSite {
+  status: 'ok' | 'none' | 'robots' | 'error';
+  checkedAt: string | null;
+  manualAt: string | null;
+}
+
+export interface SeasonItem {
+  entryId: string;
+  clusterId: string | null;
+  title: string;
+  cover: string | null;
+  format: string | null;
+  startDate: string | null;
+  startPrecision: string | null;
+  broadcast: { date: string | null; time: string | null } | null;
+  studios: string[];
+  sourceMaterial: string | null;
+  popularity: number | null;
+  officialSite: string | null;
+  streaming: string[];
+  videos: SeasonVideo[];
+  site: SeasonSite | null;
+  /** 全話数・予約できる日（古い collector は返さない）。 */
+  episodes?: number | null;
+  reserveFrom?: string | null;
+  /** 映画の前売り券（特典つきが先）。古い collector は返さない。 */
+  tickets?: FilmTicket[];
+}
+
+/** これから公開されるアニメ映画（日の決まったものが先）。 */
+export interface FilmPage {
+  /** 前売り券を公式サイトで最後に見た時刻 */
+  ticketsAt: string | null;
+  items: SeasonItem[];
+}
+
+export interface SeasonPage {
+  year: number;
+  season: 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
+  collectedAt: string | null;
+  notAuto: number;
+  items: SeasonItem[];
 }

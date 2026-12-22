@@ -6,7 +6,8 @@ export type CatalogJobState = 'running' | 'succeeded' | 'failed';
 
 export interface CatalogJob {
   id: string;
-  kind: 'recent';
+  /** recent＝差分更新（週1・設定画面）、upcoming＝来期・再来期だけの更新（発表の多い月の木曜）。 */
+  kind: 'recent' | 'upcoming';
   state: CatalogJobState;
   /** UTC の ISO 8601（表示は JST に直す）。 */
   startedAt: string;
@@ -32,7 +33,7 @@ function toJob(raw: unknown): CatalogJob | null {
   if (typeof j.id !== 'string' || !JOB_STATES.includes(j.state) || typeof j.startedAt !== 'string') return null;
   return {
     id: j.id,
-    kind: 'recent',
+    kind: j.kind === 'upcoming' ? 'upcoming' : 'recent',
     state: j.state as CatalogJobState,
     startedAt: j.startedAt,
     finishedAt: typeof j.finishedAt === 'string' ? j.finishedAt : null,

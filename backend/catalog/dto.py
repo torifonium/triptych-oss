@@ -112,9 +112,84 @@ class CatalogEvent(BaseModel):
     label: str  # 放送開始 / 第2期 放送開始 / 公開 / 2巻 / 第3話
     cover: Optional[str] = None
     popularity: int = 0
+    episode: Optional[int] = None  # event == 'episode' only: the episode number, and the show's total when known
+    total: Optional[int] = None
     estimated: bool = False  # a later episode projected weekly from the harvested next one, not a listed airing
 
 
 class CatalogEventPage(BaseModel):
     items: list[CatalogEvent]
     truncated: bool  # more events than the limit: only the earliest ones are here
+
+
+class SeasonBroadcast(BaseModel):
+    date: str  # YYYY-MM-DD, broadcast-day notation
+    time: Optional[str] = None  # HH:MM, may be 24:30 style
+
+
+class SeasonVideo(BaseModel):
+    id: str  # YouTube video id
+    title: Optional[str] = None
+    channel: Optional[str] = None
+    kind: str  # PV | CM | OP/ED
+    origin: Literal["auto", "manual", "anilist"]
+    current: bool  # false for an older season's video or a film's
+
+
+class SeasonSite(BaseModel):
+    status: Literal["ok", "none", "robots", "error"]
+    checkedAt: str
+    manualAt: Optional[str] = None  # when a person collected this work's videos by hand
+
+
+class FilmTicket(BaseModel):
+    """One kind of advance ticket (前売券・ムビチケ) read on a film's official site."""
+
+    id: str
+    name: str
+    price: Optional[int] = None  # yen
+    saleFrom: Optional[str] = None  # YYYY-MM-DD; None = the site does not say
+    saleFromTime: Optional[str] = None  # HH:MM
+    saleUntil: Optional[str] = None
+    saleUntilTime: Optional[str] = None
+    hasBonus: bool = False
+    bonus: Optional[str] = None  # None with hasBonus: there is one, see the official page
+    limited: bool = False
+    page: Optional[str] = None
+    foundAt: str
+
+
+class SeasonItem(BaseModel):
+    entryId: str
+    clusterId: Optional[str] = None
+    title: str
+    cover: Optional[str] = None
+    format: Optional[str] = None
+    startDate: Optional[str] = None
+    startPrecision: Optional[Literal["day", "month", "year"]] = None
+    broadcast: Optional[SeasonBroadcast] = None
+    studios: list[str] = Field(default_factory=list)
+    sourceMaterial: Optional[str] = None
+    popularity: Optional[int] = None
+    officialSite: Optional[str] = None
+    streaming: list[str] = Field(default_factory=list)
+    videos: list[SeasonVideo] = Field(default_factory=list)
+    site: Optional[SeasonSite] = None
+    episodes: Optional[int] = None  # total episodes when known
+    reserveFrom: Optional[str] = None  # YYYY-MM-DD: a week before the first broadcast's day
+    tickets: list[FilmTicket] = Field(default_factory=list)  # films only
+
+
+class SeasonPage(BaseModel):
+    year: int
+    season: str
+    collectedAt: Optional[str] = None
+    notAuto: int  # items whose official site could not be collected automatically
+    items: list[SeasonItem]
+
+
+class FilmPage(BaseModel):
+    """The anime films that have not opened yet, dated ones first."""
+
+    ticketsAt: Optional[str] = None  # the last look at the official sites for advance tickets
+    items: list[SeasonItem]

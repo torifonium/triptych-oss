@@ -186,6 +186,7 @@ const CATALOG_SOURCE_LABELS: Record<string, string> = {
   kakuyomu: 'カクヨム',
   ndl: 'NDL Search',
   jpro: 'うち JPRO 近刊',
+  pv: 'PV（公式サイト）',
 };
 
 export function catalogSourceLabel(source: string): string {

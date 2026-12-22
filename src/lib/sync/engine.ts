@@ -57,6 +57,10 @@ interface MediaDetailDTO {
   cover?: string | null;
   url: string;
   status?: AiringStatus | null;
+  /** 全話数。古い collector には無い。 */
+  episodes?: number | null;
+  /** TV / MOVIE など。古い collector には無い。 */
+  format?: string | null;
   releases: ReleaseDTO[];
 }
 
@@ -351,6 +355,11 @@ async function syncAnimeMedia(edition: Edition, ref: SourceRef, ctx: SyncContext
   // 表紙は先頭の AniList id のものだけを使う（id が複数ある Edition で、同期のたびに入れ替わらないように）。
   if (edition.sourceRefs.find((r) => r.source === 'anilist')?.externalId === ref.externalId) {
     await syncCover(edition.id, dto.cover, ctx);
+    // 全話数（話数の札用）。progress は触らない。値が無い時は前の値を残す
+    if (typeof dto.episodes === 'number' && dto.episodes > 0) {
+      await updateEditionSyncHints(edition.id, { episodes: dto.episodes }, ctx.database);
+    }
+    if (dto.format) await updateEditionSyncHints(edition.id, { format: dto.format }, ctx.database);
   }
 }
 

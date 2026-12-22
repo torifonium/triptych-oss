@@ -49,6 +49,7 @@ describe('既定値と保存キー', () => {
       startScreen: 'home',
       timeNotation: 'late-night',
       weekStart: 'sun',
+      weekViewStart: 'today',
     });
     expect(SYNC_SOURCES).toEqual(['anilist', 'syoboi', 'ndl', 'narou', 'kakuyomu']);
     expect(START_SCREENS).toEqual(['home', 'library', 'calendar', 'catalog']);

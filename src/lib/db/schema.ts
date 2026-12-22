@@ -53,6 +53,8 @@ export interface EditionSyncHints {
   anilistSourceId?: string; // 検知用に解決した AniList NOVEL/MANGA の id
   syoboiTid?: string; // しょぼいカレンダーの TID
   broadcasts?: BroadcastHint[]; // しょぼかるの今日以降の番組（最大 8・日時順）。局名を次話に添える
+  episodes?: number; // AniList の全話数（同期が入れる。progress とは別）
+  format?: string; // AniList の種類（TV・MOVIE など。映画には録画の予約を出さない）
   coverFrom?: 'anilist' | 'catalog'; // 自動で入れた表紙の出どころ。未設定で coverUrl がある＝手で設定（同期で上書きしない）
   coverCleared?: true; // 本人が表紙を外した。同期やカタログで入れ直さない（手で入れ直すと消える）
 }

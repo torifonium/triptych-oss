@@ -12,6 +12,11 @@
   import type { CatalogWorkSummary } from '../lib/catalog/types';
   import Cover from '../lib/components/Cover.svelte';
   import ReleaseRow from '../lib/components/ReleaseRow.svelte';
+  import RelatedFilms from '../lib/components/RelatedFilms.svelte';
+  import WatchTaskList from '../lib/components/WatchTaskList.svelte';
+  import FilmDiscounts from '../lib/components/FilmDiscounts.svelte';
+  import { byDeadline, dueTasks } from '../lib/watch/api';
+  import { loadWatchState, watchState } from '../lib/watch/state.svelte';
   import TodayStrip from '../lib/components/TodayStrip.svelte';
   import {
     buildCoverIndex,
@@ -81,6 +86,8 @@
   }
 
   onMount(refresh);
+  onMount(() => void loadWatchState());
+  const dueNow = $derived(dueTasks(watchState.items));
 
   // 起動時の自動同期（App 側）が終わったら読み直す
   const syncSeen = { at: syncStatus.lastSyncAt };
@@ -222,6 +229,26 @@
 </script>
 
 <section class="page home flex flex-col gap-6">
+  {#if dueNow.length > 0 || watchState.last}
+    <!-- 積極的に使う所なので、ページで一番目立つ面に（淡い黄＋件数）。最後の1件を済ませても元に戻せるよう帯は残す -->
+    <div class="watch-band flex flex-col" data-testid="watch-band">
+      <div class="shou">
+        <h2>やること{#if dueNow.length > 0}<span class="count mono">{dueNow.length}</span>{/if}</h2>
+        <span class="no">TO DO</span>
+      </div>
+      {#if dueNow.length > 0}
+        <WatchTaskList tasks={byDeadline(dueNow, today)} />
+      {:else}
+        <WatchTaskList tasks={[]} />
+      {/if}
+    </div>
+  {/if}
+
+  <div class="discounts-slot"><FilmDiscounts {today} /></div>
+
+  <!-- 幅の広い画面では右の「お気に入り」の下に出る -->
+  <div class="narrow-films"><RelatedFilms id="related-films-home" /></div>
+
   <div class="flex flex-col">
     <h1 class="page-title" style="margin-bottom: 0.75rem;"><span class="hi-marker">追いかける。</span></h1>
     <!-- 紙面の日付の帯: 今日の日付・最終同期・同期の操作 -->
@@ -265,7 +292,7 @@
   {#if todays.length > 0}
     <div class="flex flex-col">
       <div class="shou"><h2>今日</h2><span class="no">TODAY</span></div>
-      <TodayStrip items={todays} {covers} {now} onopen={openToday} />
+      <TodayStrip items={todays} {covers} editions={editionMap} {now} onopen={openToday} />
     </div>
   {/if}
 
@@ -444,6 +471,15 @@
 </section>
 
 <style>
+  .narrow-films:empty,
+  .discounts-slot:empty {
+    display: none; /* 出すものが無い時に余白だけ残さない */
+  }
+  @media (min-width: 80rem) {
+    .narrow-films {
+      display: none;
+    }
+  }
   .dateline {
     display: flex;
     flex-wrap: wrap;
@@ -606,5 +642,21 @@
     .shelf-title {
       font-size: 12px;
     }
+  }
+  .watch-band {
+    padding: 0.75rem 1rem 0.5rem;
+    background: var(--hi-soft);
+    border: 1px solid var(--fg);
+  }
+  .watch-band .count {
+    display: inline-block;
+    min-width: 1.5em;
+    margin-left: 0.5rem;
+    padding: 0 0.375rem;
+    background: var(--fg);
+    color: var(--bg);
+    font-size: 0.75em;
+    text-align: center;
+    vertical-align: middle;
   }
 </style>

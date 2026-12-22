@@ -18,6 +18,7 @@ import {
   saveCalendarView,
   saveCatalogOverlay,
   weekDates,
+  weekAnchor,
   weekStart,
 } from './view';
 
@@ -145,6 +146,9 @@ describe('週', () => {
     expect(weekStart('2026-10-15', 0)).toBe('2026-10-15');
     expect(weekStart('2026-10-15', 1)).toBe('2026-10-22');
     expect(weekStart('2026-10-15', -1)).toBe('2026-10-08');
+    // 週表示の 1 週目：今日から・日曜に固定・月曜に固定（2026-10-15 は木曜）
+    expect([null, 'sun', 'mon'].map((start) => weekAnchor('2026-10-15', start as 'sun' | 'mon' | null))).toEqual(['2026-10-15', '2026-10-11', '2026-10-12']);
+    expect([weekAnchor('2026-10-11', 'sun'), weekAnchor('2026-10-11', 'mon')]).toEqual(['2026-10-11', '2026-10-05']); // 日曜の日：月曜始まりなら前の月曜
     expect(weekDates('2026-12-29')).toEqual([
       '2026-12-29',
       '2026-12-30',

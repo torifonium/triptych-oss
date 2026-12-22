@@ -1,7 +1,9 @@
 """`/api/catalog/jobs/*` — run the catalog's light update from the settings screen.
 
 `POST /api/catalog/jobs/recent` starts `python -m backend.catalog build --recent` (all sources, then
-link; ~15 minutes) as a child process and answers 202 at once. `GET /api/catalog/jobs/current`
+link; ~15 minutes) as a child process and answers 202 at once. `POST /api/catalog/jobs/upcoming` does the
+same with `build --upcoming` (the next two seasons' anime and their PVs; the announcement months'
+extra run from launchd). `GET /api/catalog/jobs/current`
 reports the latest job: state, exit code and the last lines of its log. The collector keeps no job
 history — a restart forgets it (`job: null`); the child's log stays in `local/`.
 
@@ -44,13 +46,14 @@ TAIL_BYTES = 64 * 1024  # how much of the log's end is read to find those lines
 ALREADY_RUNNING = "already running"
 
 JobState = Literal["running", "succeeded", "failed"]
+JobKind = Literal["recent", "upcoming"]
 
 
 class Job(BaseModel):
     """Mirrored in src/lib/catalog/types.ts."""
 
     id: str
-    kind: Literal["recent"] = "recent"
+    kind: JobKind = "recent"
     state: JobState
     startedAt: str
     finishedAt: Optional[str] = None
@@ -70,6 +73,7 @@ class CurrentJobResponse(BaseModel):
 class _Job:
     id: str
     started_at: str
+    kind: JobKind = "recent"
     state: JobState = "running"
     finished_at: Optional[str] = None
     exit_code: Optional[int] = None
@@ -84,6 +88,7 @@ class _Job:
     def dto(self) -> Job:
         return Job(
             id=self.id,
+            kind=self.kind,
             state=self.state,
             startedAt=self.started_at,
             finishedAt=self.finished_at,
@@ -99,6 +104,11 @@ _watchers: set[asyncio.Task] = set()  # keeps the tasks that wait for children f
 def recent_command() -> list[str]:
     """The command a job runs. A function (not a constant) so tests can swap it."""
     return [sys.executable, "-m", "backend.catalog", "build", "--recent"]
+
+
+def upcoming_command() -> list[str]:
+    """The command of an upcoming job; swappable like recent_command."""
+    return [sys.executable, "-m", "backend.catalog", "build", "--upcoming"]
 
 
 def _now() -> str:
@@ -128,12 +138,12 @@ def _acquire_lock() -> Optional[int]:
     return catalog_lock.acquire(LOCAL_DIR)
 
 
-def _open_log(started_at: datetime) -> tuple[Path, BinaryIO]:
-    """Creates `local/catalog-build-recent-<YYYYMMDD-HHMMSS>.log` (never reusing a name)."""
+def _open_log(started_at: datetime, kind: JobKind = "recent") -> tuple[Path, BinaryIO]:
+    """Creates `local/catalog-build-<kind>-<YYYYMMDD-HHMMSS>.log` (never reusing a name)."""
     stamp = started_at.strftime("%Y%m%d-%H%M%S")
     for n in itertools.count():
         suffix = f"-{n}" if n else ""
-        path = LOCAL_DIR / f"catalog-build-recent-{stamp}{suffix}.log"
+        path = LOCAL_DIR / f"catalog-build-{kind}-{stamp}{suffix}.log"
         try:
             return path, path.open("xb")
         except FileExistsError:
@@ -154,9 +164,9 @@ async def _spawn(job: _Job, lock_fd: int) -> None:
     """Starts the child with its output in the log. Never raises: a failure settles the job."""
     log = None
     try:
-        job.log_path, log = _open_log(datetime.now())
+        job.log_path, log = _open_log(datetime.now(), job.kind)
         proc = await asyncio.create_subprocess_exec(
-            *recent_command(),
+            *(upcoming_command() if job.kind == "upcoming" else recent_command()),
             cwd=REPO_DIR,
             # the log's tail is live; the child already holds the lock through pass_fds
             env={**os.environ, "PYTHONUNBUFFERED": "1", catalog_lock.HELD_ENV: "1"},
@@ -193,11 +203,20 @@ async def _watch(job: _Job, proc: asyncio.subprocess.Process) -> None:
 
 @router.post("/recent", status_code=202, response_model=JobResponse)
 async def start_recent() -> JobResponse:
+    return await _start("recent")
+
+
+@router.post("/upcoming", status_code=202, response_model=JobResponse)
+async def start_upcoming() -> JobResponse:
+    return await _start("upcoming")
+
+
+async def _start(kind: JobKind) -> JobResponse:
     global _current
     # Everything up to `_current = job` runs without awaiting, so two requests cannot both pass.
     if _current is not None and _current.state == "running":
         raise HTTPException(status_code=409, detail=ALREADY_RUNNING)
-    job = _Job(id=uuid.uuid4().hex, started_at=_now())
+    job = _Job(id=uuid.uuid4().hex, started_at=_now(), kind=kind)
     try:
         lock_fd = _acquire_lock()
     except OSError as exc:

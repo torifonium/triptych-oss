@@ -59,6 +59,8 @@ class MediaDetailDTO(BaseModel):
     cover: Optional[str] = None
     url: str
     status: Optional[AiringStatus] = None  # AniList の放送状態（同期がしょぼかるの照会・配信の扱いに使う）
+    episodes: Optional[int] = None  # total episodes (anime) when AniList knows it
+    format: Optional[str] = None  # AniList's TV / MOVIE / OVA ...: a film has no broadcast to record
     releases: list[ReleaseDTO] = Field(default_factory=list)
 
 

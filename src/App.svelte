@@ -17,6 +17,7 @@
   import Settings from './routes/Settings.svelte'
   import Search from './routes/Search.svelte'
   import Catalog from './routes/Catalog.svelte'
+  import Season from './routes/Season.svelte'
   import CatalogDetail from './routes/CatalogDetail.svelte'
   import { maybeAutoSync, type SyncErrors } from './lib/sync/engine'
   import { beginSync, completeSync, failSync, restoreSync, syncStatus } from './lib/sync/status.svelte'
@@ -28,6 +29,8 @@
   import { fillWorksFromCatalog } from './lib/catalog/origin-backfill'
   import { onAirCount } from './lib/components/home-view'
   import OnAirLamp from './lib/components/OnAirLamp.svelte'
+  import FavoritesRail from './lib/components/FavoritesRail.svelte'
+  import WatchBell from './lib/components/WatchBell.svelte'
   import { initStoragePersistence, shouldPromptAddToHomeScreen } from './lib/pwa'
 
   // ハッシュの無い起動（ホーム画面のアイコンなど）だけ、設定の「起動時に開く画面」へ
@@ -172,7 +175,7 @@
   })
 
   // Work 詳細は Library の作品なので LIBRARY を今いる所として示す
-  const navName = $derived(route.name === 'work' ? 'library' : route.name);
+  const navName = $derived(route.name === 'work' ? 'library' : route.name === 'season' ? 'catalog' : route.name);
 
   const navItems: { label: string; path: string; name: typeof route.name; icon: LucideIcon }[] = [
     { label: 'HOME', path: '#/', name: 'home', icon: House },
@@ -207,11 +210,14 @@
           </button>
         {/each}
       </nav>
-      {#if onAir > 0}
-        <a href="#/" class="onair-link" aria-label={`今日放送・配信のある作品 ${onAir}`}>
-          <OnAirLamp label={`ON AIR ${onAir}`} />
-        </a>
-      {/if}
+      <div class="header-tools">
+        {#if onAir > 0}
+          <a href="#/" class="onair-link" aria-label={`今日放送・配信のある作品 ${onAir}`}>
+            <OnAirLamp label={`ON AIR ${onAir}`} />
+          </a>
+        {/if}
+        <WatchBell />
+      </div>
     </div>
   </header>
 
@@ -234,6 +240,7 @@
     </div>
   {/if}
 
+  <div class="app-body">
   <main class="app-main flex-1 overflow-y-auto">
     {#key timeNotation}
     {#if route.name === 'home'}
@@ -254,9 +261,13 @@
       {:else}
         <Catalog />
       {/if}
+    {:else if route.name === 'season'}
+      <Season />
     {/if}
     {/key}
   </main>
+  <div class="side"><FavoritesRail now={clock} /></div>
+  </div>
 
   <nav
     class="bottom-nav fixed bottom-0 left-0 right-0"
@@ -289,6 +300,13 @@
   .app-main {
     padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
   }
+  .app-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .side {
+    display: none;
+  }
   .brand {
     display: inline-flex;
     align-items: center;
@@ -299,10 +317,15 @@
   .top-nav {
     display: none;
   }
+  .header-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
   .onair-link {
     display: inline-flex;
     align-items: center;
-    margin-left: auto;
     padding: 0.25rem 0;
   }
 
@@ -348,6 +371,32 @@
     .top-nav-item:focus-visible {
       outline: 2px solid var(--fg);
       outline-offset: 4px;
+    }
+  }
+  /* 横に余裕のある幅（80rem 以上）は右にお気に入りを常に出す。ヘッダーも同じ幅にそろえる */
+  @media (min-width: 80rem) {
+    .app-body,
+    .app-header-inner {
+      width: 100%;
+      max-width: calc(1200px + 18rem);
+      margin: 0 auto;
+    }
+    .app-header-inner {
+      padding-right: 1.5rem;
+    }
+    .app-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 18rem;
+    }
+    .side {
+      display: block;
+      position: sticky;
+      top: 4rem;
+      align-self: start;
+      max-height: calc(100svh - 4rem);
+      overflow-y: auto;
+      scrollbar-width: thin;
+      padding: 2.5rem 1.5rem 2rem 0;
     }
   }
   @media (prefers-reduced-motion: reduce) {

@@ -3,6 +3,7 @@ routes, health, search, book events. The public copy ships neither adapter, so r
 
 from __future__ import annotations
 
+import importlib
 import sys
 import types
 
@@ -54,6 +55,7 @@ def _stub_router(monkeypatch, name: str) -> str:
     module = types.ModuleType(f"backend.api.{name}")
     module.router = router  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr(importlib.import_module("backend.api"), name, module, raising=False)  # where the real one is loaded, `from .api import` reads this
     return path
 
 

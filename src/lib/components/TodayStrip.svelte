@@ -2,17 +2,23 @@
   // Home の「今日」: 表紙 m の横並び（PC は幅いっぱいに折り返す）。表紙の左下に等幅の時刻、下に作品名と「あと 3:12」「#14」など。
   import { viewport } from '../viewport.svelte';
   import type { CoverSource } from './cover';
+  import type { Edition } from '../db/schema';
   import Cover from './Cover.svelte';
+  import EpisodeBadge from './EpisodeBadge.svelte';
+  import { releaseEpisodeBadge } from './episode';
   import { isAiringNow, todaySubLabel, type TodayItem } from './home-view';
 
   let {
     items,
     covers,
+    editions,
     now,
     onopen,
   }: {
     items: readonly TodayItem[];
     covers: ReadonlyMap<string, CoverSource>;
+    /** 全話数の元（話数の札）。 */
+    editions?: ReadonlyMap<string, Edition>;
     now: Date;
     onopen: (item: TodayItem) => void;
   } = $props();
@@ -35,6 +41,7 @@
         </Cover>
         <span class="title">{cover.title}</span>
         <span class="mono sub" class:upcoming={sub.upcoming}>{sub.text}</span>
+        <EpisodeBadge badge={releaseEpisodeBadge(item.release, editions?.get(item.editionId))} />
       </button>
     </li>
   {/each}

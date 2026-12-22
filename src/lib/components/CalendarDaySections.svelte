@@ -3,6 +3,8 @@
   import type { Snippet } from 'svelte';
   import type { CatalogEvent } from '../catalog/types';
   import type { Release } from '../db/schema';
+  import type { CalendarReminder } from '../calendar/reminders';
+  import ReminderRow from './ReminderRow.svelte';
   import { CATEGORY_LABELS, type DaySection } from '../calendar/category';
   import CatalogDayEvents from './CatalogDayEvents.svelte';
   import CategoryMark from './CategoryMark.svelte';
@@ -12,14 +14,17 @@
     row,
     spread = false,
     narrow = false,
+    dated = false,
   }: {
-    sections: readonly DaySection<Release, CatalogEvent>[];
+    sections: readonly DaySection<Release, CatalogEvent, CalendarReminder>[];
     /** Library の1行（ReleaseRow）。行き先や ON AIR は呼ぶ側が持つ */
     row: Snippet<[Release]>;
     /** PC 幅で段を横に並べる（月の選んだ日・リスト） */
     spread?: boolean;
     /** PC 幅の週の7列。狭い列に合わせて行を積み直す */
     narrow?: boolean;
+    /** 知らせの行に日付を添える（リスト） */
+    dated?: boolean;
   } = $props();
 </script>
 
@@ -37,6 +42,13 @@
             {@render row(release)}
           {/each}
         </div>
+      {/if}
+      {#if section.reminders.length > 0}
+        <ul class="reminders">
+          {#each section.reminders as reminder (reminder.id)}
+            <li><ReminderRow {reminder} {dated} /></li>
+          {/each}
+        </ul>
       {/if}
       <CatalogDayEvents events={section.events} labeled={section.releases.length > 0} />
     </div>
@@ -70,6 +82,12 @@
     font-size: 10.5px;
     font-weight: 400;
     color: var(--muted);
+  }
+  .reminders {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
   }
   .lib {
     display: flex;
@@ -123,6 +141,16 @@
     .narrow :global(.release-row .head) {
       flex-wrap: wrap;
       row-gap: 0.125rem;
+    }
+    /* 「あと1話」「最終話」の札は、入らなければ次の行へ（上に並ぶ理由なので切らない） */
+    .narrow :global(.event-row .label),
+    .narrow :global(.ep) {
+      flex-wrap: wrap;
+      max-width: 100%;
+      white-space: normal;
+    }
+    .narrow :global(.release-row .meta) {
+      flex-wrap: wrap;
     }
     /* 題名は1行を占め、媒体の札は次の行へ（題名を札に押し潰させない） */
     .narrow :global(.release-row .title) {

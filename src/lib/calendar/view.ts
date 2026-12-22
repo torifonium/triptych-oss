@@ -3,6 +3,7 @@
 import type { CatalogEventKind } from '../catalog/types';
 import { addDaysYmd, precisionEnd } from '../dates';
 import type { Edition, MediaType, Release } from '../db/schema';
+import type { WeekStart } from '../preferences';
 import type { DayCategory } from './category';
 
 // ---------------------------------------------------------------------------
@@ -136,9 +137,16 @@ export function catalogKindsFor(filter: MediaFilter): CatalogEventKind[] {
 
 export const WEEK_LENGTH = 7;
 
-/** 今日から offset 週ずらした週の初日（週は今日から始まる7日）。 */
-export function weekStart(today: string, offset: number): string {
-  return addDaysYmd(today, offset * WEEK_LENGTH);
+/** 1 週目の初日（weekAnchor）から offset 週ずらした週の初日。 */
+export function weekStart(anchor: string, offset: number): string {
+  return addDaysYmd(anchor, offset * WEEK_LENGTH);
+}
+
+/** 週表示の 1 週目の初日。start が無ければ今日から、あればその曜日（今日を含む週の日曜か月曜）に固定する。 */
+export function weekAnchor(today: string, start: WeekStart | null): string {
+  if (!start) return today;
+  const day = weekdayIndex(today); // 0 = 日曜
+  return addDaysYmd(today, -(start === 'mon' ? (day + 6) % 7 : day));
 }
 
 export function weekDates(start: string): string[] {

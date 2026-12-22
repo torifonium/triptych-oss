@@ -120,6 +120,47 @@ CREATE TABLE IF NOT EXISTS harvest_state (
   PRIMARY KEY (source, slice_key)
 );
 
+-- Official-site PVs (harvester `pv`, `import-pv`). Neither the linker nor reset_source touches them.
+CREATE TABLE IF NOT EXISTS pv_videos (
+  entry_id  TEXT NOT NULL,   -- anilist:<id>
+  video_id  TEXT NOT NULL,   -- YouTube video id
+  title     TEXT,            -- oEmbed title
+  channel   TEXT,            -- oEmbed author_name
+  kind      TEXT,            -- PV | CM | OP/ED | other
+  page      TEXT,            -- the official-site page it was found on
+  origin    TEXT NOT NULL,   -- auto | manual
+  found_at  TEXT NOT NULL,
+  PRIMARY KEY (entry_id, video_id)
+);
+CREATE TABLE IF NOT EXISTS pv_sites (
+  entry_id    TEXT PRIMARY KEY,
+  site        TEXT,          -- official site
+  status      TEXT NOT NULL, -- ok | none | robots | error
+  checked_at  TEXT NOT NULL, -- last automatic visit (import time for a manual import)
+  message     TEXT,
+  manual_at   TEXT           -- import-pv time; kept across automatic runs
+);
+
+-- Advance tickets read on the official sites of the coming films (harvester `ticket`). One row per kind of
+-- ticket; the id stays when a later run reads the same ticket again (the watch list marks tickets by it).
+CREATE TABLE IF NOT EXISTS film_tickets (
+  id              TEXT PRIMARY KEY,
+  entry_id        TEXT NOT NULL,              -- anilist:<id>
+  name            TEXT NOT NULL,
+  price           INTEGER,                    -- yen, the general ticket
+  sale_from       TEXT,                       -- YYYY-MM-DD; NULL = the site does not say
+  sale_from_time  TEXT,                       -- HH:MM
+  sale_until      TEXT,
+  sale_until_time TEXT,
+  has_bonus       INTEGER NOT NULL DEFAULT 0,
+  bonus           TEXT,                       -- NULL with has_bonus = 1: there is one, the page could not be read
+  limited         INTEGER NOT NULL DEFAULT 0,
+  page            TEXT NOT NULL,
+  excerpt         TEXT NOT NULL,              -- the lines it was read from
+  found_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS film_tickets_entry ON film_tickets(entry_id);
+
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

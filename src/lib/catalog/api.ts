@@ -8,6 +8,8 @@ import type {
   CatalogStats,
   CatalogWorkDetail,
   CatalogWorkPage,
+  FilmPage,
+  SeasonPage,
 } from './types';
 import { normalizeWorkDetail, normalizeWorkSummary } from './origin';
 
@@ -57,6 +59,19 @@ export async function fetchCatalogWorks(q: CatalogQuery): Promise<CatalogWorkPag
 
 export async function fetchCatalogWork(id: string): Promise<CatalogWorkDetail> {
   return normalizeWorkDetail(await apiGet<CatalogWorkDetail>(`/api/catalog/works/${encodeURIComponent(id)}`));
+}
+
+/** 来期のアニメ。year・season を省くと collector が来期にする。 */
+export function fetchSeason(q: { year?: number; season?: SeasonPage['season'] } = {}): Promise<SeasonPage> {
+  const params: Record<string, string> = {};
+  if (q.year !== undefined) params.year = String(q.year);
+  if (q.season) params.season = q.season;
+  return apiGet<SeasonPage>('/api/catalog/season', params);
+}
+
+/** これから公開されるアニメ映画と前売り券。 */
+export function fetchFilms(): Promise<FilmPage> {
+  return apiGet<FilmPage>('/api/catalog/films');
 }
 
 // ---------------------------------------------------------------------------

@@ -65,3 +65,12 @@ def partial_date(
 
 def today_jst() -> str:
     return datetime.now(JST).date().isoformat()
+
+
+SEASONS = ("WINTER", "SPRING", "SUMMER", "FALL")
+
+
+def upcoming_seasons(day: date) -> list[tuple[int, str]]:
+    """[(year, season) of the next season, of the one after it] for a JST day (Dec -> next year's WINTER)."""
+    index = (day.month - 1) // 3 + day.year * 4
+    return [(n // 4, SEASONS[n % 4]) for n in (index + 1, index + 2)]

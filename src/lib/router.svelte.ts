@@ -1,6 +1,6 @@
 // hash-based router (no extra dependency)
 
-export type RouteName = 'home' | 'library' | 'work' | 'calendar' | 'settings' | 'search' | 'catalog'
+export type RouteName = 'home' | 'library' | 'work' | 'calendar' | 'settings' | 'search' | 'catalog' | 'season'
 
 export interface RouteMatch {
   name: RouteName
@@ -41,6 +41,9 @@ function parseHash(hash: string): RouteMatch {
   }
   if (path === '/catalog') {
     return { name: 'catalog', params: {}, query }
+  }
+  if (path === '/season') {
+    return { name: 'season', params: {}, query }
   }
   const catalogMatch = path.match(/^\/catalog\/([^/]+)$/)
   if (catalogMatch) {

@@ -184,6 +184,8 @@ export function normalizeEventPage(raw: unknown): CatalogEventPage {
       cover: isString(item.cover) ? item.cover : null,
       popularity: typeof item.popularity === 'number' ? item.popularity : null,
       ...(item.estimated === true ? { estimated: true } : {}),
+      ...(typeof item.episode === 'number' ? { episode: item.episode } : {}),
+      ...(typeof item.total === 'number' ? { total: item.total } : {}),
     });
   }
   return { items, truncated: body.truncated === true };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogEventKind } from '../catalog/types';
-import type { MediaType } from '../db/schema';
+import type { Edition, MediaType, Release } from '../db/schema';
 import {
   CATEGORY_LABELS,
   categoryCounts,
@@ -8,6 +8,7 @@ import {
   countsByDate,
   daySections,
   emptyCounts,
+  endingReleasesFirst,
   eventCategory,
   filterCounts,
   nonZeroCounts,
@@ -30,8 +31,18 @@ const rel = (id: string, editionId: string, date = '2026-10-16') => ({ id, editi
 const ev = (
   clusterId: string,
   kind: CatalogEventKind,
-  extra: { time?: string | null; popularity?: number | null; date?: string } = {},
-) => ({ clusterId, kind, time: extra.time ?? null, popularity: extra.popularity ?? null, date: extra.date ?? '2026-10-16' });
+  extra: { time?: string | null; popularity?: number | null; date?: string; episode?: number; total?: number } = {},
+) => ({
+  clusterId,
+  kind,
+  event: kind === 'anime' ? ('episode' as const) : ('release' as const),
+  label: '',
+  time: extra.time ?? null,
+  popularity: extra.popularity ?? null,
+  date: extra.date ?? '2026-10-16',
+  episode: extra.episode ?? null,
+  total: extra.total ?? null,
+});
 
 describe('分類', () => {
   it('Library: アニメは番組、Web 小説は Web、文庫・漫画（と媒体不明）は発売', () => {
@@ -45,6 +56,8 @@ describe('分類', () => {
   it('カタログ: アニメは番組、本は発売', () => {
     expect(eventCategory({ kind: 'anime' })).toBe('program');
     expect(eventCategory({ kind: 'book' })).toBe('release');
+    expect(eventCategory({ kind: 'anime', event: 'movie' })).toBe('film'); // 映画の公開は映画の段
+    expect(eventCategory({ kind: 'anime', event: 'episode' })).toBe('program');
   });
 
   it('タブの絞り込みと段の分類が食い違わない（Library もカタログも）', () => {
@@ -65,6 +78,23 @@ describe('分類', () => {
     for (const item of MEDIA_FILTERS) {
       if (item.category) expect(item.label).toBe(CATEGORY_LABELS[item.category]);
     }
+  });
+});
+
+describe('映画の段', () => {
+  const editions = new Map();
+  const r = (id: string, kind: string, date = '2026-12-24') => ({ id, kind, date });
+  it('前売り券・座席・公開は映画の段、録画の予約は番組の段', () => {
+    const reminders = [r('a', 'reserve-open'), r('b', 'ticket'), r('c', 'seat'), r('d', 'film'), r('e', 'ticket-last')];
+    expect(daySections([], [], editions, reminders).map((s) => [s.category, s.reminders.map((x) => x.id)])).toEqual([
+      ['program', ['a']],
+      ['film', ['b', 'c', 'd', 'e']],
+    ]);
+    expect(categoryCounts([], [], editions, reminders)).toEqual({ program: 1, film: 4, release: 0, web: 0 });
+    expect(countsByDate([], [], editions, reminders).get('2026-12-24')).toEqual({ program: 1, film: 4, release: 0, web: 0 });
+  });
+  it('番組のタブの件数には映画の知らせも入る', () => {
+    expect(filterCounts({ program: 1, film: 4, release: 2, web: 0 })).toEqual({ all: 7, anime: 5, book: 2, web: 0 });
   });
 });
 
@@ -110,12 +140,34 @@ describe('daySections', () => {
     expect(program.events.map((e) => e.clusterId)).toEqual(['early', 'late', 'none1', 'none2']);
     expect(release.events.map((e) => e.clusterId)).toEqual(['pop90', 'pop10', 'popNull']);
   });
+
+  it('番組は終わりの近い回が先（最終話 → あと1話 → あと2話、同じ残りは時刻順）、ほかは時刻順のまま', () => {
+    const events = [
+      ev('mid', 'anime', { time: '11:00', episode: 5, total: 12 }),
+      ev('left1-late', 'anime', { time: '23:00', episode: 11, total: 12 }),
+      ev('left2', 'anime', { time: '12:00', episode: 10, total: 12 }),
+      ev('left1-early', 'anime', { time: '21:30', episode: 12, total: 13 }),
+      ev('final', 'anime', { time: '25:00', episode: 12, total: 12 }),
+      ev('unknown', 'anime', { time: '10:00', episode: 21 }),
+    ];
+    expect(daySections([], events, editions)[0].events.map((e) => e.clusterId)).toEqual([
+      'final', 'left1-early', 'left1-late', 'left2', 'unknown', 'mid',
+    ]);
+  });
+
+  it('同じ日の Library も終わりの近い順（全話数の分からないものは入力の順で後ろ）', () => {
+    const release = (id: string, editionId: string, n: number) =>
+      ({ id, editionId, kind: 'episode', label: `第${n}話`, date: '2026-12-14' }) as Release;
+    const known = new Map([['e12', { syncHints: { episodes: 12 } } as Edition], ['none', {} as Edition]]);
+    const list = [release('a', 'none', 3), release('b', 'e12', 11), release('c', 'e12', 12)];
+    expect(endingReleasesFirst(list, known).map((r) => r.id)).toEqual(['c', 'b', 'a']);
+  });
 });
 
 describe('件数', () => {
   it('分類ごとに数える', () => {
     const counts = categoryCounts([rel('1', 'a'), rel('2', 'm'), rel('3', 'w'), rel('4', 'l')], [ev('b', 'book'), ev('c', 'anime')], editions);
-    expect(counts).toEqual({ program: 2, release: 3, web: 1 });
+    expect(counts).toEqual({ program: 2, film: 0, release: 3, web: 1 });
     expect(categoryCounts([], [], editions)).toEqual(emptyCounts());
   });
 
@@ -125,13 +177,13 @@ describe('件数', () => {
       [ev('b', 'book', { date: '2026-10-02' }), ev('c', 'anime', { date: '2026-10-01' })],
       editions,
     );
-    expect(map.get('2026-10-01')).toEqual({ program: 2, release: 1, web: 0 });
-    expect(map.get('2026-10-02')).toEqual({ program: 0, release: 1, web: 1 });
+    expect(map.get('2026-10-01')).toEqual({ program: 2, film: 0, release: 1, web: 0 });
+    expect(map.get('2026-10-02')).toEqual({ program: 0, film: 0, release: 1, web: 1 });
     expect(map.get('2026-10-03')).toBeUndefined();
   });
 
   it('升目には 0 の分類を出さない', () => {
-    expect(nonZeroCounts({ program: 17, release: 0, web: 2 })).toEqual([
+    expect(nonZeroCounts({ program: 17, film: 0, release: 0, web: 2 })).toEqual([
       { category: 'program', count: 17 },
       { category: 'web', count: 2 },
     ]);
@@ -140,6 +192,6 @@ describe('件数', () => {
   });
 
   it('タブの件数（すべては合計）', () => {
-    expect(filterCounts({ program: 17, release: 9, web: 2 })).toEqual({ all: 28, anime: 17, book: 9, web: 2 });
+    expect(filterCounts({ program: 17, film: 0, release: 9, web: 2 })).toEqual({ all: 28, anime: 17, book: 9, web: 2 });
   });
 });

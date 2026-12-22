@@ -6,6 +6,8 @@ export type StartScreen = 'home' | 'library' | 'calendar' | 'catalog';
 /** 深夜の時刻: 放送日のまま 25:30（既定）／実際の時計で翌 1:30 */
 export type TimeNotation = 'late-night' | 'clock';
 export type WeekStart = 'sun' | 'mon';
+/** 週表示の 1 週目：今日から、か、週の始まりの曜日に固定。 */
+export type WeekViewStart = 'today' | 'weekStart';
 export type SyncSourceToggles = Record<SyncSourceName, boolean>;
 
 export interface Preferences {
@@ -19,8 +21,10 @@ export interface Preferences {
   startScreen: StartScreen;
   /** 深夜の時刻の書き方。 */
   timeNotation: TimeNotation;
-  /** カレンダーの月の升目の始まり。 */
+  /** カレンダーの月の升目の始まり（週表示を固定する時もこの曜日）。 */
   weekStart: WeekStart;
+  /** カレンダーの週表示の始まり。 */
+  weekViewStart: WeekViewStart;
 }
 
 export type PreferenceName = keyof Preferences;
@@ -30,6 +34,7 @@ export const SYNC_SOURCES: readonly SyncSourceName[] = ['anilist', 'syoboi', 'nd
 export const START_SCREENS: readonly StartScreen[] = ['home', 'library', 'calendar', 'catalog'];
 export const TIME_NOTATIONS: readonly TimeNotation[] = ['late-night', 'clock'];
 export const WEEK_STARTS: readonly WeekStart[] = ['sun', 'mon'];
+export const WEEK_VIEW_STARTS: readonly WeekViewStart[] = ['today', 'weekStart'];
 
 export const PREF_KEY_PREFIX = 'triptych.pref.';
 
@@ -40,6 +45,7 @@ export const PREF_DEFAULTS: Readonly<Preferences> = Object.freeze({
   startScreen: 'home',
   timeNotation: 'late-night',
   weekStart: 'sun',
+  weekViewStart: 'today',
 });
 
 export function prefKey(name: PreferenceName): string {
@@ -68,6 +74,7 @@ const PARSERS: { [K in PreferenceName]: (raw: unknown) => Preferences[K] | undef
   startScreen: (raw) => (START_SCREENS as readonly unknown[]).includes(raw) ? (raw as StartScreen) : undefined,
   timeNotation: (raw) => (TIME_NOTATIONS as readonly unknown[]).includes(raw) ? (raw as TimeNotation) : undefined,
   weekStart: (raw) => (WEEK_STARTS as readonly unknown[]).includes(raw) ? (raw as WeekStart) : undefined,
+  weekViewStart: (raw) => (WEEK_VIEW_STARTS as readonly unknown[]).includes(raw) ? (raw as WeekViewStart) : undefined,
 };
 
 const NAMES = Object.keys(PARSERS) as PreferenceName[];

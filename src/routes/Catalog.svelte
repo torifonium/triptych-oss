@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, Tv } from '@lucide/svelte';
+  import { BookOpen, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, Tv } from '@lucide/svelte';
   import { todayJst } from '../lib/dates';
   import { currentSeason } from '../lib/components/home-view';
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -302,6 +302,7 @@
         <button type="button" class="btn btn-chip" aria-pressed={booksOn} onclick={() => applyPreset(BOOKS_PRESET, booksOn)}>
           <BookOpen size={14} aria-hidden="true" /><span>これから出る本</span>
         </button>
+        <a href="#/season" class="btn btn-chip"><CalendarClock size={14} aria-hidden="true" /><span>来期のアニメ</span></a>
       </div>
 
       <div class="toolbar">

@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { fetchWatch, saveWatchSettings, sendTestNotification } from '../lib/watch/api';
+  import type { WatchSettings } from '../lib/watch/types';
+  import TheaterList from '../lib/components/TheaterList.svelte';
+  import { DISCOUNTS, discountRule, toggleDiscount } from '../lib/watch/discounts';
   import { reloadFeatures, subscribeFeatures, type Features } from '../lib/features';
   import {
+    Bell,
     BookOpen,
     CalendarDays,
     Check,
@@ -29,6 +34,7 @@
     Undo2,
     Upload,
     type LucideIcon,
+    Clapperboard,
   } from '@lucide/svelte';
   import { exportAll, importAll, getLastExportAt, PortabilityError } from '../lib/db/portability';
   import {
@@ -505,6 +511,60 @@
   }
 
   const build = buildInfo();
+
+  // 通知（collector が Mac に出す）
+  let watchSettings = $state<WatchSettings | null>(null);
+  let notifyNote = $state('');
+  let testing = $state(false);
+  let testResult = $state<{ ok: boolean; text: string } | null>(null);
+  let discountNote = $state('');
+
+  async function onToggleDiscount(e: Event, id: string) {
+    const input = e.currentTarget as HTMLInputElement;
+    if (!watchSettings) return;
+    discountNote = '';
+    try {
+      watchSettings = await saveWatchSettings({ discounts: toggleDiscount(watchSettings.discounts, id, input.checked) });
+    } catch {
+      input.checked = !input.checked;
+      discountNote = '切り替えられませんでした。collector につながっているか確かめてください。';
+    }
+  }
+
+  onMount(async () => {
+    try {
+      watchSettings = (await fetchWatch()).settings;
+    } catch {
+      notifyNote = 'collector につながらないため、通知の設定を読み込めませんでした。';
+    }
+  });
+
+  async function onToggleMacNotify(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    notifyNote = '';
+    try {
+      watchSettings = await saveWatchSettings({ macNotify: input.checked });
+    } catch {
+      input.checked = !input.checked;
+      notifyNote = '切り替えられませんでした。collector につながっているか確かめてください。';
+    }
+  }
+
+  async function onTestNotification() {
+    if (testing) return;
+    testing = true;
+    testResult = null;
+    try {
+      const r = await sendTestNotification();
+      testResult = r.ok
+        ? { ok: true, text: 'Mac に通知を送りました。右上に出ましたか？ 出ない時は下の直し方を試してください。' }
+        : { ok: false, text: `送れませんでした${r.detail ? `：${r.detail}` : ''}` };
+    } catch {
+      testResult = { ok: false, text: '送れませんでした。collector につながっているか確かめてください。' };
+    } finally {
+      testing = false;
+    }
+  }
 </script>
 
 {#snippet head(Icon: LucideIcon, id: string, title: string, kicker: string)}
@@ -1017,6 +1077,42 @@
       </dl>
     </section>
 
+    <!-- 通知 -->
+    <section class="block" aria-labelledby="sec-notify">
+      {@render head(Bell, 'sec-notify', '通知', 'NOTIFY')}
+      <p class="note">「絶対見る」にした作品の、予約できる日・初回の前日・最終話の翌日の 20:00 に、collector のある Mac へ通知します。映画は、特典つきの前売り券の発売と、座席を予約できる時を知らせます。</p>
+      {#if watchSettings && !watchSettings.notifier}
+        <p class="note" role="status">この collector では Mac の通知は使えません。画面上のベルとホームの「やること」には出ます。</p>
+      {:else if watchSettings}
+        {@render toggle('mac-notify', 'Mac の通知', 'オフにすると Mac には出しません（ベルには出ます）', watchSettings.macNotify, onToggleMacNotify)}
+        <div class="choice-group">
+          <button type="button" class="btn" disabled={testing} onclick={onTestNotification}>
+            <span>{testing ? '送っています…' : 'テスト通知'}</span>
+          </button>
+        </div>
+        {#if testResult}
+          <p class="note" role="status" style={testResult.ok ? '' : 'color: var(--fg); font-weight: 600;'}>{testResult.text}</p>
+        {/if}
+        <p class="note">何も出ない時：Mac の「システム設定 → 通知 → スクリプトエディタ」を開き、通知を許可してください。</p>
+      {/if}
+      {#if notifyNote}<p class="note" role="status">{notifyNote}</p>{/if}
+    </section>
+
+    {#if watchSettings}
+      <!-- 映画館 -->
+      <section class="block" aria-labelledby="sec-theaters">
+        {@render head(Clapperboard, 'sec-theaters', '映画館', 'THEATERS')}
+        <TheaterList theaters={watchSettings.theaters} onsave={async (theaters) => void (watchSettings = await saveWatchSettings({ theaters }))} />
+
+        {@render sub('持っている割引')}
+        {#each DISCOUNTS as d (d.id)}
+          {@render toggle(`discount-${d.id}`, d.name, `${d.where}・${discountRule(d)}`, watchSettings.discounts.includes(d.id), (e) => onToggleDiscount(e, d.id))}
+        {/each}
+        <p class="note">選んだ割引はホームに出ます。週 1 回までの割引は、今週使ったかを数えます。</p>
+        {#if discountNote}<p class="note" role="status">{discountNote}</p>{/if}
+      </section>
+    {/if}
+
     <!-- 表示 -->
     <section class="block" aria-labelledby="sec-display">
       {@render head(Palette, 'sec-display', '表示', 'DISPLAY')}
@@ -1083,6 +1179,17 @@
         </button>
       </div>
       <p class="note">カレンダーの月の升目に使います。</p>
+
+      {@render sub('週表示の始まり')}
+      <div class="choice-group" role="group" aria-label="週表示の始まり">
+        <button type="button" class="btn btn-chip" aria-pressed={prefs.weekViewStart === 'today'} onclick={() => preferences.set('weekViewStart', 'today')}>
+          <span>今日から</span>
+        </button>
+        <button type="button" class="btn btn-chip" aria-pressed={prefs.weekViewStart === 'weekStart'} onclick={() => preferences.set('weekViewStart', 'weekStart')}>
+          <span>{prefs.weekStart === 'mon' ? '月曜から' : '日曜から'}</span>
+        </button>
+      </div>
+      <p class="note">カレンダーの週表示で、1 週目を今日から始めるか、週の始まりの曜日にそろえるかを選びます。</p>
     </section>
 
     <!-- この app について -->

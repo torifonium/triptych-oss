@@ -6,7 +6,10 @@ Serves the built frontend (`dist/`) alongside `/api/*` for a same-origin setup.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
@@ -16,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import errors, features
 from .dto import FeaturesInfo, HealthResponse
+from .watch import notifier
 
 BACKEND_DIR = Path(__file__).resolve().parent
 DIST_DIR = BACKEND_DIR.parent / "dist"
@@ -35,10 +39,24 @@ def get_auth_token() -> Optional[str]:
     return token or None
 
 
-def create_app() -> FastAPI:
-    from .api import catalog, catalog_jobs, kakuyomu, narou, ndl, openbd, search
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    task = None
+    if notifier.should_run():
+        task = asyncio.create_task(notifier.loop())
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
-    app = FastAPI(title="triptych collector")
+
+def create_app() -> FastAPI:
+    from .api import catalog, catalog_jobs, kakuyomu, narou, ndl, openbd, search, watch
+
+    app = FastAPI(title="triptych collector", lifespan=_lifespan)
     if features.anilist_enabled():
         from .api import anilist
 
@@ -47,7 +65,7 @@ def create_app() -> FastAPI:
         from .api import syoboi
 
         app.include_router(syoboi.router)
-    for module in (narou, openbd, ndl, kakuyomu, search, catalog, catalog_jobs):
+    for module in (narou, openbd, ndl, kakuyomu, search, catalog, catalog_jobs, watch):
         app.include_router(module.router)
 
     @app.middleware("http")

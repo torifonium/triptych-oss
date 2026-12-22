@@ -62,3 +62,30 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   if (!res.ok) throw new ApiError(res.status, `${path}: ${res.status}`, await readErrorDetail(res));
   return (await res.json()) as T;
 }
+
+async function apiSend(method: 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Response> {
+  const headers: Record<string, string> = {};
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetch(`${getApiBase()}${path}`, init);
+  if (!res.ok) throw new ApiError(res.status, `${path}: ${res.status}`, await readErrorDetail(res));
+  return res;
+}
+
+export async function apiPut<T>(path: string, body?: unknown): Promise<T> {
+  return (await (await apiSend('PUT', path, body)).json()) as T;
+}
+
+export async function apiPatch<T>(path: string, body?: unknown): Promise<T> {
+  return (await (await apiSend('PATCH', path, body)).json()) as T;
+}
+
+/** 本文の無い応答（204）を前提にする。 */
+export async function apiDelete(path: string): Promise<void> {
+  await apiSend('DELETE', path);
+}

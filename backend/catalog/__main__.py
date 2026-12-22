@@ -1,12 +1,16 @@
 """Catalog CLI.
 
-    python -m backend.catalog build [--source narou,ndl,...] [--limit N] [--fresh | --recent] [--no-link]
+    python -m backend.catalog build [--source narou,ndl,...] [--limit N] [--fresh | --recent | --upcoming] [--no-link]
     python -m backend.catalog link
     python -m backend.catalog export [--format csv|json|both] [--out local/catalog]
+    python -m backend.catalog import-pv <json>
     python -m backend.catalog stats
 
 Sources run in order; `jpro` (NDL's 近刊 records from JPRO) comes after `ndl` and writes into
-the same `ndl:<isbn>` rows.
+the same `ndl:<isbn>` rows; `pv` (YouTube PVs on the official sites of the next two seasons' anime)
+and `ticket` (advance tickets on the official sites of the coming films) come last and read the AniList rows.
+`--upcoming` (the announcement months, between the weekly runs) runs only those three: AniList's anime of the
+next two seasons, then `pv` and `ticket`.
 """
 
 from __future__ import annotations
@@ -27,7 +31,8 @@ from .. import features
 from . import db, lock
 from .runtime import DEFAULT_TIMEOUT, HarvestResult, RealClock
 
-ALL_SOURCES = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro")
+ALL_SOURCES = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket")
+UPCOMING_SOURCES = ("anilist", "pv", "ticket")  # the only sources an --upcoming run may touch (the others stay weekly)
 OPTIONAL_SOURCES = ("anilist", "syoboi")  # each needs features.<name>_enabled() and its harvester module
 REPO_DIR = Path(__file__).resolve().parents[2]
 LOCAL_DIR = REPO_DIR / "local"  # the lock shared with the job API; read at call time so tests can point it elsewhere
@@ -57,16 +62,18 @@ def _duration(seconds: float) -> str:
 
 
 async def _build(
-    sources: list[str], limit: int | None, fresh: bool, recent: bool = False
+    sources: list[str], limit: int | None, fresh: bool, recent: bool = False, upcoming: bool = False
 ) -> list[HarvestResult]:
-    """Harvests each source in turn. `recent` runs the light update (each harvester's `recent=True`)."""
+    """Harvests each source in turn. `recent` runs the light update (each harvester's `recent=True`),
+    `upcoming` the next two seasons only (`upcoming=True`)."""
     conn = db.connect()
     clock = RealClock()
     results: list[HarvestResult] = []
-    extra = {"recent": True} if recent else {}  # a harvester is only told about the flag it is given
+    mode = "recent" if recent else "upcoming" if upcoming else None
+    extra = {mode: True} if mode else {}  # a harvester is only told about the flag it is given
     started = time.monotonic()
-    if recent:
-        _log(f"recent update: {', '.join(sources)}")
+    if mode:
+        _log(f"{mode} update: {', '.join(sources)}")
     async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT, http2=False) as client:
         for source in sources:
             began = time.monotonic()
@@ -80,9 +87,9 @@ async def _build(
                 result = HarvestResult(source=source, errors=[f"{type(exc).__name__}: {exc}"])
             now = db.utc_now()
             db.set_meta(conn, f"harvest:{source}:at", now)  # "last harvested", shown in the app
-            if recent:  # the full build's own result stays as it was
-                db.set_meta(conn, f"harvest:{source}:recent_at", now)
-                db.set_meta(conn, f"harvest:{source}:recent_result", result.__dict__)
+            if mode:  # the full build's own result stays as it was
+                db.set_meta(conn, f"harvest:{source}:{mode}_at", now)
+                db.set_meta(conn, f"harvest:{source}:{mode}_result", result.__dict__)
             else:
                 db.set_meta(conn, f"harvest:{source}:result", result.__dict__)
             results.append(result)
@@ -107,6 +114,38 @@ def _link() -> None:
     db.set_meta(conn, "link:summary", summary)
     conn.close()
     _log(f"link: {json.dumps(summary, ensure_ascii=False)}")
+
+
+def _import_pv(path: Path) -> None:
+    """Writes a hand-collected PV list (JSON list of works) as origin='manual' rows."""
+    from .harvest.pv import video_kind  # one classifier for hand-collected and collected videos
+
+    works = json.loads(path.read_text(encoding="utf-8"))
+    conn = db.connect()
+    now = db.utc_now()
+    count = 0
+    for work in works:
+        entry_id = f"anilist:{work['anilist']}"
+        for video in work.get("videos") or []:
+            conn.execute(
+                "INSERT OR REPLACE INTO pv_videos (entry_id, video_id, title, channel, kind, page, origin, found_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'manual', ?)",
+                (entry_id, video["id"], video.get("title"), video.get("channel"), video_kind(video.get("title")), video.get("page"), now),
+            )
+            count += 1
+        if not work.get("official"):
+            continue  # no official site: nothing to collect automatically, so no pv_sites row
+        status = "ok" if (work.get("site") or {}).get("status") == "ok" else "none"
+        conn.execute(
+            "INSERT INTO pv_sites (entry_id, site, status, checked_at, message, manual_at) "
+            "VALUES (?, ?, ?, ?, 'manual', ?) "
+            # a site the automatic run has already judged keeps its status: only the manual date is added
+            "ON CONFLICT(entry_id) DO UPDATE SET manual_at = excluded.manual_at, site = COALESCE(pv_sites.site, excluded.site)",
+            (entry_id, work.get("official"), status, now, now),
+        )
+    conn.commit()
+    conn.close()
+    _log(f"import-pv: {len(works)} works, {count} videos")
 
 
 def _export(fmt: str, out: Path) -> None:
@@ -144,13 +183,18 @@ def main(argv: list[str] | None = None) -> int:
 
     build = sub.add_parser("build", help="harvest sources into backend/catalog.db")
     sources = available_sources()
-    build.add_argument("--source", default=",".join(sources), help="comma separated: " + ",".join(sources))
+    build.add_argument("--source", default=None, help="comma separated: " + ",".join(sources) + " (default: all, or anilist,pv,ticket with --upcoming)")
     build.add_argument("--limit", type=int, default=None, help="max rows per source (trial run)")
     build.add_argument("--fresh", action="store_true", help="forget resume state and re-fetch every slice")
     build.add_argument(
         "--recent",
         action="store_true",
         help="light update (15-30 min): upcoming books, this year on and airing anime, top web novels",
+    )
+    build.add_argument(
+        "--upcoming",
+        action="store_true",
+        help="next two seasons only (a few minutes): AniList's anime of those seasons, then the PVs and advance tickets of their official sites",
     )
     build.add_argument("--no-link", action="store_true", help="skip linking after harvest")
 
@@ -160,11 +204,14 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("--format", choices=("csv", "json", "both"), default="both")
     export.add_argument("--out", type=Path, default=REPO_DIR / "local" / "catalog")
 
+    import_pv = sub.add_parser("import-pv", help="write a hand-collected PV list into pv_videos / pv_sites")
+    import_pv.add_argument("file", type=Path)
+
     sub.add_parser("stats", help="print counts")
 
     args = parser.parse_args(argv)
     held: int | None = None
-    if args.command in ("build", "link") and os.environ.get(lock.HELD_ENV) != "1":
+    if args.command in ("build", "link", "import-pv") and os.environ.get(lock.HELD_ENV) != "1":
         held = lock.acquire(LOCAL_DIR)
         if held is None:
             pid = lock.holder(LOCAL_DIR)
@@ -181,17 +228,25 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if args.command == "build":
-        sources = [s.strip() for s in args.source.split(",") if s.strip()]
-        unknown = [s for s in sources if s not in available_sources()]
+        available = available_sources()
+        default = [s for s in UPCOMING_SOURCES if s in available] if args.upcoming else available
+        sources = [s.strip() for s in args.source.split(",") if s.strip()] if args.source else list(default)
+        unknown = [s for s in sources if s not in available]
         if unknown:
             parser.error(f"unknown source: {', '.join(unknown)}")
         if args.recent and args.fresh:
             parser.error("--recent and --fresh cannot be combined (--fresh re-fetches everything)")
-        asyncio.run(_build(sources, args.limit, args.fresh, args.recent))
+        if args.upcoming and (args.recent or args.fresh):
+            parser.error("--upcoming cannot be combined with --recent or --fresh")
+        if args.upcoming and set(sources) - set(UPCOMING_SOURCES):
+            parser.error("--upcoming runs only " + ",".join(UPCOMING_SOURCES) + " (the other sources stay weekly)")
+        asyncio.run(_build(sources, args.limit, args.fresh, args.recent, args.upcoming))
         if not args.no_link:
             _link()
     elif args.command == "link":
         _link()
+    elif args.command == "import-pv":
+        _import_pv(args.file)
     elif args.command == "export":
         _export(args.format, args.out)
     elif args.command == "stats":

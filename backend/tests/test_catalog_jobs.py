@@ -182,6 +182,20 @@ def test_a_second_post_while_running_is_409(client, monkeypatch, jobs_env):
     wait_finished(client)
 
 
+def test_upcoming_runs_build_upcoming_with_its_own_log_and_shares_the_one_slot(client, monkeypatch, jobs_env):
+    assert catalog_jobs.upcoming_command() == [sys.executable, "-m", "backend.catalog", "build", "--upcoming"]
+    gate = jobs_env / "gate"
+    monkeypatch.setattr(catalog_jobs, "upcoming_command", lambda: [sys.executable, "-c", GATED_SCRIPT, str(gate)])
+    started = client.post("/api/catalog/jobs/upcoming")
+
+    assert started.status_code == 202 and started.json()["job"]["kind"] == "upcoming"
+    assert client.post(JOBS_RECENT).status_code == 409  # the weekly run waits for it like for any build
+    gate.touch()
+    job = wait_finished(client)
+    assert (job["kind"], job["state"]) == ("upcoming", "succeeded")
+    assert [p.name.startswith("catalog-build-upcoming-") for p in (jobs_env / "local").glob("*.log")] == [True]
+
+
 def test_a_new_job_can_start_once_the_last_one_is_done(client, monkeypatch):
     use_script(monkeypatch, OK_SCRIPT)
     first = client.post(JOBS_RECENT).json()["job"]

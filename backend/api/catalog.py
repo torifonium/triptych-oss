@@ -16,13 +16,13 @@ import unicodedata
 from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Any, Iterable, Iterator, Optional, Sequence
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from .. import features, timeutil
-from ..catalog import db, export
+from ..catalog import db, export, tickets
 from ..catalog.dto import (
     CatalogEntry,
     CatalogEvent,
@@ -33,8 +33,14 @@ from ..catalog.dto import (
     CatalogWorkDetail,
     CatalogWorkPage,
     CatalogWorkSummary,
+    FilmPage,
+    SeasonItem,
+    SeasonPage,
+    SeasonSite,
+    SeasonVideo,
 )
 from ..catalog.text import fold_for_search
+from ..watch import reminders
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
@@ -47,7 +53,7 @@ FTS_MIN_CHARS = 3  # the trigram index needs 3+ characters; shorter queries scan
 LINK_THRESHOLD = 0.8  # links below this are only "candidates" (see link.py)
 MAX_CANDIDATES = 100
 
-SOURCE_ORDER = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro")  # jpro: harvester of the 近刊 ndl rows
+SOURCE_ORDER = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket")  # jpro: harvester of the 近刊 ndl rows
 _KIND_COLUMN = {
     "anime": "has_anime",
     "manga": "has_manga",
@@ -577,6 +583,170 @@ def get_work(cluster_id: str) -> CatalogWorkDetail:
     )
 
 
+# -- /season --------------------------------------------------------------------
+
+_OLD_YEAR_RE = re.compile(r"(?<![0-9])(20[0-9]{2})(?![0-9万億])")  # a year however written: 「2026年」「2026.10.2」「2024 ONAIR」「2021.1」 (not 「2000万回」)
+_THEATRICAL_RE = re.compile(r"劇場版|劇場上映|全国公開|劇場公開")  # on a TV work these are another work (its film)
+_VIDEO_RANK = {"PV": 0, "CM": 1, "OP/ED": 2}
+_KANJI_DIGITS = {c: str(n) for n, c in enumerate("一二三四五六七八九十", 1)}
+_KANJI_SEASON_RE = re.compile(r"第\s*([一二三四五六七八九十])\s*(?=期|シーズン)")
+_SEASON_NO_RES = (  # on NFKC text: 「第3期」「2期」「第二期」「第2シーズン」「SEASON４」「Season 2」「2nd season」 (not 「第2クール」「第2弾」「1期生」)
+    re.compile(r"(?<![0-9])(\d+)\s*(?:期(?!生)|シーズン)"),
+    re.compile(r"season\s*(\d+)", re.IGNORECASE),
+    re.compile(r"(\d+)\s*(?:st|nd|rd|th)\s*season", re.IGNORECASE),
+)
+
+
+def _season_no(text: Optional[str]) -> Optional[int]:
+    """The season number a title names (the largest one), or None."""
+    normalized = unicodedata.normalize("NFKC", text or "")
+    normalized = _KANJI_SEASON_RE.sub(lambda m: _KANJI_DIGITS[m.group(1)], normalized)
+    found = [int(n) for pattern in _SEASON_NO_RES for n in pattern.findall(normalized)]
+    return max(found) if found else None
+
+
+def _video_current(title: Optional[str], year: int, fmt: Optional[str] = None, work_title: Optional[str] = None) -> bool:
+    """False for a video of an earlier season (「2026年…」 in a 2027 season) or of a film's release.
+
+    A MOVIE work's own trailer says 「全国公開」, so the theatrical rule does not apply to it. On a work
+    whose title names its season (2 or later), a video naming an earlier season is old, and so is one
+    naming neither a season nor this season's year or later (the first season's PVs and OP/ED, an
+    anniversary PV): the official site of a sequel keeps the earlier seasons' videos."""
+    if not title:
+        return True
+    if fmt != "MOVIE" and _THEATRICAL_RE.search(title):
+        return False
+    years = [int(y) for y in _OLD_YEAR_RE.findall(title)]
+    if any(y < year for y in years):
+        return False
+    season = _season_no(work_title)
+    if season is None or season < 2:
+        return True
+    named = _season_no(title)
+    return named >= season if named is not None else any(y >= year for y in years)
+
+
+def _http_url(url: Optional[str]) -> Optional[str]:
+    """The URL only when it is http(s): it ends up in an href."""
+    return url if isinstance(url, str) and urlparse(url).scheme in ("http", "https") else None
+
+
+@router.get("/season", response_model=SeasonPage)
+def get_season(
+    year: Optional[int] = Query(None, ge=1900, le=2200),
+    season: Optional[str] = Query(None, description="WINTER / SPRING / SUMMER / FALL"),
+) -> SeasonPage:
+    """The anime of a season (the next one by default) with the PVs of their official sites."""
+    if (year is None) != (season is None):
+        raise _unprocessable("year and season go together")
+    if season is not None:
+        season = season.upper()
+        if season not in _SEASONS:
+            raise _unprocessable("season must be one of " + ", ".join(_SEASONS))
+    else:
+        year, season = timeutil.upcoming_seasons(date.fromisoformat(timeutil.today_jst()))[0]
+    assert year is not None
+    with _open() as conn:
+        items = _season_items(
+            conn, "e.season = ? AND e.season_year = ? ORDER BY e.start_date IS NULL, e.start_date, e.popularity DESC, e.id",
+            (season, year), year,
+        )
+        collected_at = db.get_meta(conn, "harvest:pv:at")
+    return SeasonPage(
+        year=year,
+        season=season,
+        collectedAt=collected_at,
+        notAuto=sum(1 for item in items if item.site and item.site.status != "ok"),  # works without an official site are not counted
+        items=items,
+    )
+
+
+@router.get("/films", response_model=FilmPage)
+def get_films() -> FilmPage:
+    """The anime films still to open, with their advance tickets."""
+    today = timeutil.today_jst()
+    with _open() as conn:
+        items = _season_items(
+            conn,
+            "e.format = 'MOVIE' AND e.status = 'NOT_YET_RELEASED' AND (e.start_date IS NULL OR e.start_precision IS NOT 'day' OR e.start_date >= ?) "
+            "ORDER BY e.start_date IS NULL, e.start_date, e.popularity DESC, e.id",
+            (today,), int(today[:4]),
+        )
+        return FilmPage(ticketsAt=db.get_meta(conn, "harvest:ticket:at"), items=items)
+
+
+def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...], year: int) -> list[SeasonItem]:
+    """The AniList anime matching `where`, with their videos (an earlier year's are marked old) and tickets."""
+    has_pv = {
+        row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE name IN ('pv_videos', 'pv_sites')")
+    } == {"pv_videos", "pv_sites"}
+    has_manual_at = has_pv and any(r[1] == "manual_at" for r in conn.execute("PRAGMA table_info(pv_sites)"))
+    rows = conn.execute(
+        "SELECT e.*, c.cluster_id" + (", s.site AS pv_site, s.status AS pv_status, s.checked_at AS pv_checked, "
+        "s.message AS pv_message" if has_pv else "") + (", s.manual_at AS pv_manual_at" if has_manual_at else "")
+        + " FROM entries e LEFT JOIN clusters c ON c.entry_id = e.id"
+        + (" LEFT JOIN pv_sites s ON s.entry_id = e.id" if has_pv else "")
+        + " WHERE e.source = 'anilist' AND e.kind = 'anime' AND " + where,
+        params,
+    ).fetchall()
+    videos: dict[str, list[sqlite3.Row]] = {}
+    if has_pv:
+        for video in conn.execute(
+            "SELECT * FROM pv_videos WHERE kind IN ('PV', 'CM', 'OP/ED') ORDER BY found_at, video_id"
+        ):
+            videos.setdefault(video["entry_id"], []).append(video)
+    film_tickets = tickets.load(conn, timeutil.today_jst())
+
+    items: list[SeasonItem] = []
+    for row in rows:
+        data = db.row_to_dict(row)
+        extra = data["extra"]
+        found = sorted(videos.get(row["id"], []), key=lambda v: _VIDEO_RANK[v["kind"]])  # stable: found order within a kind
+        manual = [v["found_at"] for v in found if v["origin"] == "manual"]
+        shown = [
+            SeasonVideo(
+                id=v["video_id"], title=v["title"], channel=v["channel"], kind=v["kind"], origin=v["origin"],
+                current=_video_current(v["title"], year, row["format"], row["title"]),
+            )
+            for v in found
+        ]
+        if not shown and extra.get("trailer"):
+            shown = [SeasonVideo(id=extra["trailer"], kind="PV", origin="anilist", current=True)]
+        site = None
+        if has_pv and row["pv_status"]:
+            # rows written before manual_at existed carry only message == 'manual'
+            manual_at = max(manual) if manual else (
+                row["pv_manual_at"] if has_manual_at and row["pv_manual_at"]
+                else row["pv_checked"] if row["pv_message"] == "manual" else None
+            )
+            site = SeasonSite(status=row["pv_status"], checkedAt=row["pv_checked"], manualAt=manual_at)
+        # a film's "airing" is midnight of its opening day, which reads as the evening before in broadcast-day notation
+        upcoming = None if reminders.is_film(data) else extra.get("nextAiringEpisode")
+        items.append(
+            SeasonItem(
+                entryId=row["id"],
+                clusterId=row["cluster_id"],
+                title=row["title"],
+                cover=row["cover"],
+                format=row["format"],
+                startDate=row["start_date"],
+                startPrecision=row["start_precision"],
+                broadcast={"date": upcoming["date"], "time": upcoming.get("time")} if upcoming else None,
+                studios=data["studios"],
+                sourceMaterial=row["source_material"],
+                popularity=row["popularity"],
+                officialSite=_http_url(extra.get("officialSite") or (row["pv_site"] if has_pv else None)),
+                streaming=extra.get("streaming") or [],
+                videos=shown,
+                site=site,
+                episodes=row["episodes"],
+                reserveFrom=reminders.reserve_from(reminders.first_broadcast(data)),
+                tickets=film_tickets.get(row["id"], []),
+            )
+        )
+    return items
+
+
 # -- /events --------------------------------------------------------------------
 
 MAX_EVENT_DAYS = 62  # both ends included
@@ -751,6 +921,8 @@ def _episode_events(
                 label=f"第{episode}話" if isinstance(episode, int) and not isinstance(episode, bool) else "次回放送",
                 cover=row["entry_cover"] or None,  # the season's own art only (the work cover is the original's: novel / manga)
                 popularity=row["popularity"] or 0,
+                episode=episode if isinstance(episode, int) and not isinstance(episode, bool) else None,
+                total=row["total"],
                 estimated=estimated,
             )
             # a listed airing beats a projection; then the earlier clock, then the entry

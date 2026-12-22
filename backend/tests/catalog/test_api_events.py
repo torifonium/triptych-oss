@@ -189,6 +189,8 @@ def test_an_anime_event_has_every_field(events_catalog, client):
         "label": "第3期 放送開始",
         "cover": "https://img/e11.jpg",
         "popularity": 90000,
+        "episode": None,
+        "total": None,
         "estimated": False,
     }
 
@@ -251,6 +253,8 @@ def test_a_book_event_has_every_field(events_catalog, client):
         "label": "16巻",
         "cover": "https://img/ln1.jpg",  # a novel book: the work's novel cover, never an anime visual
         "popularity": 90000,
+        "episode": None,
+        "total": None,
         "estimated": False,
     }
 
@@ -380,6 +384,8 @@ def test_an_episode_event_has_every_field(episodes_catalog, client):
         "label": "第5話",
         "cover": None,  # no cover of its own: the text cover, not the work's
         "popularity": 80000,
+        "episode": 5,
+        "total": None,
         "estimated": False,
     }
     assert items["anilist:801"]["cover"] == "https://img/e801.jpg"
@@ -666,3 +672,22 @@ def test_a_book_takes_the_novel_or_manga_cover_of_its_work_never_an_anime(catalo
     assert covers["ndl:9784000000602"] == "https://img/manga.jpg"
     assert covers["ndl:9784000000603"] is None  # neither a novel nor a manga: the text cover
     assert covers["ndl:9784000000611"] is None  # no manga cover in the work: not the anime's
+
+
+def test_episode_events_carry_the_number_and_the_total(episodes_catalog, client):
+    conn = db.connect(episodes_catalog)
+    add_work(
+        conn, "anilist:20", "全話L",
+        [airing("2001", "全話L", {"date": "2026-10-10", "time": "23:00", "episode": 11}, episodes=12)],
+        first_year=2026, last_year=2026, popularity=1,
+    )
+    conn.close()
+    items = [i for i in anime_items(client, **{"from": "2026-10-10", "to": "2026-10-20"}) if i["entryId"] == "anilist:2001"]
+    assert [(i["date"], i["episode"], i["total"], i["estimated"]) for i in items] == [("2026-10-10", 11, 12, False), ("2026-10-17", 12, 12, True)]
+    plain = [i for i in episode_items(client, **OCT) if i["entryId"] == "anilist:701"][0]
+    assert (plain["episode"], plain["total"]) == (5, None)
+
+
+def test_non_episode_events_have_no_episode_numbers(events_catalog, client):
+    starts = [i for i in anime_items(client, **OCT) if i["event"] == "season-start"]
+    assert starts and all(i["episode"] is None and i["total"] is None for i in starts)

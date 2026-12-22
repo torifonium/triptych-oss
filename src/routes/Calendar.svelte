@@ -5,7 +5,7 @@
   import type { Release, Edition, Work } from '../lib/db/schema';
   import { formatReleaseDate, todayJst } from '../lib/dates';
   import { navigate } from '../lib/router.svelte';
-  import { preferences, type WeekStart } from '../lib/preferences';
+  import { preferences, type WeekStart, type WeekViewStart } from '../lib/preferences';
   import { fetchCatalogEvents } from '../lib/catalog/api';
   import type { CatalogEventPage } from '../lib/catalog/types';
   import ReleaseRow from '../lib/components/ReleaseRow.svelte';
@@ -40,6 +40,7 @@
     saveCalendarView,
     saveCatalogOverlay,
     weekDates,
+    weekAnchor,
     weekStart,
     type CalendarView,
     type MediaFilter,
@@ -54,14 +55,24 @@
     overlayNote,
     type OverlayStatus,
   } from '../lib/calendar/catalog-overlay';
-  import { categoryCounts, countsByDate, daySections, filterCounts, nonZeroCounts } from '../lib/calendar/category';
+  import { categoryCounts, countsByDate, daySections, endingReleasesFirst, filterCounts, nonZeroCounts } from '../lib/calendar/category';
   import { ICS_DAYS, buildIcs, icsEventsFor, icsFilename } from '../lib/calendar/ics';
   import { saveTextFile } from '../lib/calendar/download';
+  import { markedReserveReminders, remindersByDate, watchCalendarReminders, type CalendarReminder } from '../lib/calendar/reminders';
+  import { fetchWatch } from '../lib/watch/api';
+  import type { WatchItem } from '../lib/watch/types';
 
   const WEEKDAYS_SUN = ['日', '月', '火', '水', '木', '金', '土'];
   // 週の始まり（設定）。月曜からなら升目の先頭を1つずらす
   let weekStartPref = $state<WeekStart>(preferences.get('weekStart'));
-  onMount(() => preferences.subscribe((prefs) => (weekStartPref = prefs.weekStart)));
+  // 週表示は今日からか、週の始まりの曜日に固定（設定）
+  let weekViewStart = $state<WeekViewStart>(preferences.get('weekViewStart'));
+  onMount(() =>
+    preferences.subscribe((prefs) => {
+      weekStartPref = prefs.weekStart;
+      weekViewStart = prefs.weekViewStart;
+    }),
+  );
   const WEEKDAYS = $derived(weekStartPref === 'mon' ? [...WEEKDAYS_SUN.slice(1), WEEKDAYS_SUN[0]] : WEEKDAYS_SUN);
   // 升目の表紙はスマホ2枚・PC 4枚。出しきれない分は件数が代わりに伝える
   const coversPerCell = $derived(viewport.wide ? 4 : 2);
@@ -109,8 +120,19 @@
     loaded = true;
   }
 
+  // 絶対見るの作品（collector）。読めなくても（古い collector・接続なし）カレンダーは動かす
+  let watchItems = $state<WatchItem[]>([]);
+  async function loadWatch() {
+    try {
+      watchItems = (await fetchWatch()).items;
+    } catch {
+      watchItems = [];
+    }
+  }
+
   onMount(() => {
     void refresh();
+    void loadWatch();
     const id = setInterval(() => (now = new Date()), 60_000);
     return () => clearInterval(id);
   });
@@ -119,6 +141,22 @@
   const filtered = $derived(filterByMedia(tracked, editionMap, mediaFilter));
   const split = $derived(splitByPrecision(filtered));
   const streaming = $derived(startedStreamServices(releases, today));
+
+  // 知らせ（録画の予約は番組の段、前売り券・座席・公開は映画の段）は、分類が「番組」か「すべて」の時に出す
+  const reminderList = $derived.by((): CalendarReminder[] => {
+    if (mediaFilter !== 'all' && mediaFilter !== 'anime') return [];
+    return [
+      ...watchCalendarReminders(watchItems),
+      ...markedReserveReminders(
+        releases,
+        editionMap,
+        workMap,
+        new Set(watchItems.map((i) => i.entryId)),
+        today,
+      ),
+    ];
+  });
+  const remindersOn = $derived(remindersByDate(reminderList));
 
   function setView(next: CalendarView) {
     view = next;
@@ -153,7 +191,7 @@
   // 週
   // ---------------------------------------------------------------------------
 
-  const weekFrom = $derived(weekStart(today, weekOffset));
+  const weekFrom = $derived(weekStart(weekAnchor(today, weekViewStart === 'today' ? null : weekStartPref), weekOffset));
   const days = $derived(weekDates(weekFrom));
   const weekTo = $derived(days[days.length - 1]);
 
@@ -190,7 +228,10 @@
   );
 
   // day 精度だけが日付セルに入る。month / year 精度は下の「未定」欄へ
-  const releasesByDate = $derived(groupByDate(split.days));
+  // 日ごとの予定は、終わりの近い回を上に（週・月の選んだ日）。日をまたぐリストは日付順のまま
+  const releasesByDate = $derived(
+    new Map([...groupByDate(split.days)].map(([date, list]) => [date, endingReleasesFirst(list, editionMap)])),
+  );
   const shownDay = $derived(calendarDay(selectedDate, today, cursorYear, cursorMonth + 1));
   const shownDayReleases = $derived(shownDay ? (releasesByDate.get(shownDay) ?? []) : []);
   const monthUndecided = $derived(monthlyUndecided(split.months, cursorYear, cursorMonth + 1));
@@ -215,10 +256,15 @@
           });
         }
       }
-      return groups;
+      // 知らせだけの月も出す
+      for (const key of new Set(reminderList.map((r) => r.date.slice(0, 7)))) {
+        if (!groups.some((g) => g.key === key)) {
+          groups.push({ key, year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)), releases: [] });
+        }
+      }
+      return groups.sort((a, b) => a.key.localeCompare(b.key));
     })(),
   );
-
   function prevMonth() {
     if (cursorMonth === 0) {
       cursorMonth = 11;
@@ -304,7 +350,7 @@
   // 分類の件数（升目の印と数・タブ）
   // ---------------------------------------------------------------------------
 
-  const cellCounts = $derived(countsByDate(split.days, overlayList, editionMap));
+  const cellCounts = $derived(countsByDate(split.days, overlayList, editionMap, reminderList));
   const allSplit = $derived(splitByPrecision(tracked));
   // タブの件数は絞り込む前の、いま見ている範囲（週・月はその期間と未定欄、リストは全件）
   const tabCounts = $derived.by(() => {
@@ -315,7 +361,8 @@
     if (view === 'month') {
       shown.push(...monthlyUndecided(allSplit.months, cursorYear, cursorMonth + 1), ...yearlyUndecided(allSplit.years, today));
     }
-    return filterCounts(categoryCounts(shown, overlayAll.filter((e) => inRange(e.date)), editionMap));
+    const marks = [...watchCalendarReminders(watchItems), ...markedReserveReminders(releases, editionMap, workMap, new Set(watchItems.map((i) => i.entryId)), today)];
+    return filterCounts(categoryCounts(shown, overlayAll.filter((e) => inRange(e.date)), editionMap, marks.filter((r) => inRange(r.date))));
   });
 
   const overlayStatus = $derived.by((): OverlayStatus => {
@@ -452,7 +499,7 @@
     <ol class="week">
       {#each days as date (date)}
         {@const head = dayHeading(date)}
-        {@const sections = daySections(releasesByDate.get(date) ?? [], eventsByDate.get(date) ?? [], editionMap)}
+        {@const sections = daySections(releasesByDate.get(date) ?? [], eventsByDate.get(date) ?? [], editionMap, remindersOn.get(date) ?? [])}
         <li class="day" class:past={date < today} aria-current={date === today ? 'date' : undefined}>
           <h2 class="day-head">
             <span class="sr-only">{head.label}{date === today ? ' 今日' : ''}</span>
@@ -549,7 +596,7 @@
     </div>
 
     {#if shownDay}
-      {@const sections = daySections(shownDayReleases, shownDayEvents, editionMap)}
+      {@const sections = daySections(shownDayReleases, shownDayEvents, editionMap, shownDay ? (remindersOn.get(shownDay) ?? []) : [])}
       <div class="flex flex-col gap-1.5">
         <div class="shou" style="margin-bottom: 0;">
           <h2 class="mono" style="font-weight: 500;">{formatReleaseDate({ date: shownDay })}</h2>
@@ -593,7 +640,12 @@
     {#each dayGroups as group (group.key)}
       <div class="flex flex-col gap-1">
         <span class="type-label">{group.year}年{group.month}月</span>
-        <CalendarDaySections sections={daySections(group.releases, [], editionMap)} row={listRow} spread />
+        <CalendarDaySections
+          sections={daySections(group.releases, [], editionMap, reminderList.filter((r) => r.date.startsWith(group.key)).sort((a, b) => a.date.localeCompare(b.date)))}
+          row={listRow}
+          spread
+          dated
+        />
       </div>
     {/each}
 

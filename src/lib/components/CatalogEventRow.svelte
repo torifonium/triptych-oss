@@ -3,11 +3,14 @@
   import type { CatalogEvent } from '../catalog/types';
   import { eventCover, eventHref, eventKindNote, eventKindWord, eventLabel, eventTimeText } from '../calendar/catalog-overlay';
   import Cover from './Cover.svelte';
+  import EpisodeBadge from './EpisodeBadge.svelte';
+  import { eventEpisodeBadge } from './episode';
 
   let { event }: { event: CatalogEvent } = $props();
 
   const cover = $derived(eventCover(event));
   const label = $derived(eventLabel(event));
+  const episode = $derived(eventEpisodeBadge(event));
   const kindWord = $derived(eventKindWord(event.event));
   const kindNote = $derived(eventKindNote(event.event));
 </script>
@@ -22,7 +25,7 @@
     <span class="title">{event.title}</span>
     {#if label !== kindWord || event.estimated}
       <span class="label">
-        {#if label !== kindWord}{label}{/if}
+        {#if episode}<EpisodeBadge badge={episode} />{:else if label !== kindWord}{label}{/if}
         <!-- 次の話から毎週と見込んだ分。休止でずれることがあるので、確かな話と見分けられるように -->
         {#if event.estimated}<span class="estimated">見込み</span>{/if}
       </span>

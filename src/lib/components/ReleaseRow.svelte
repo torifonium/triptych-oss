@@ -7,6 +7,8 @@
   import Cover from './Cover.svelte';
   import MediaBadge from './MediaBadge.svelte';
   import OnAirLamp from './OnAirLamp.svelte';
+  import EpisodeBadge from './EpisodeBadge.svelte';
+  import { releaseEpisodeBadge } from './episode';
 
   let {
     release,
@@ -49,6 +51,9 @@
   const shown = $derived(displayReleaseTime(release));
   const day = $derived(formatReleaseDate({ date: shown.date, precision: release.precision }));
   const postponed = $derived(isPostponed(release));
+  const episode = $derived(releaseEpisodeBadge(release, edition));
+  // 札が「第N話」を言うので、ラベルが同じことだけなら札だけにする
+  const labelIsEpisode = $derived(/^第\s*\d+\s*話$/.test(release.label.trim()));
   const services = $derived(release.kind === 'episode' ? streaming.join('・') : '');
   // 時刻の無い行に出す種類の言葉（timeOnly の時）
   const KIND_WORDS: Record<Release['kind'], string> = {
@@ -89,9 +94,12 @@
         <MediaBadge mediaType={edition.mediaType} />
       {/if}
     </span>
-    {#if release.label || postponed || services}
+    {#if release.label || postponed || services || episode}
       <span class="meta">
-        <span class="label" class:shrink={!!services}>{displayReleaseLabel(release)}</span>
+        {#if !(episode && labelIsEpisode)}
+          <span class="label" class:shrink={!!services}>{displayReleaseLabel(release)}</span>
+        {/if}
+        <EpisodeBadge badge={episode} />
         {#if services}
           <span class="services">{services} 配信中</span>
         {/if}
