@@ -138,7 +138,16 @@ CREATE TABLE IF NOT EXISTS pv_sites (
   status      TEXT NOT NULL, -- ok | none | robots | error
   checked_at  TEXT NOT NULL, -- last automatic visit (import time for a manual import)
   message     TEXT,
-  manual_at   TEXT           -- import-pv time; kept across automatic runs
+  manual_at   TEXT,          -- import-pv time; kept across automatic runs
+  intro       TEXT           -- what the site says the story is
+);
+
+-- The opening of an AniList entry's Japanese Wikipedia article (harvester `wikipedia`). lead NULL = none was found.
+CREATE TABLE IF NOT EXISTS wiki (
+  entry_id   TEXT PRIMARY KEY,
+  title      TEXT,
+  lead       TEXT,
+  fetched_at TEXT NOT NULL
 );
 
 -- Advance tickets read on the official sites of the coming films (harvester `ticket`). One row per kind of

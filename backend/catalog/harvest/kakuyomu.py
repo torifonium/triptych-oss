@@ -47,6 +47,7 @@ from ...dto import SourceUnavailable
 from ...timeutil import jst_date_from_iso
 
 SOURCE = "kakuyomu"
+MAX_STORY = 2000  # an introduction can run to 8000 characters
 BASE_URL = "https://kakuyomu.jp"
 SEARCH_PATH = "/search"
 ROBOTS_URL = f"{BASE_URL}/robots.txt"
@@ -107,6 +108,7 @@ def to_entry(state: dict[str, Any], work: dict[str, Any], genre_label: str) -> O
     last_episode = work.get("lastEpisodePublishedAt")
     tags = [tag for tag in (work.get("tagLabels") or []) if isinstance(tag, str) and tag]
     has_publication = bool(work.get("hasPublication"))
+    texts = {"story": str(work.get("introduction") or "").strip()[:MAX_STORY], "catch": str(work.get("catchphrase") or "").strip()}
     return db.Entry(
         source=SOURCE,
         external_id=work_id,
@@ -126,6 +128,7 @@ def to_entry(state: dict[str, Any], work: dict[str, Any], genre_label: str) -> O
             "hasPublication": has_publication,
             "publicationIsbn": publication_isbn(work.get("publicationEntryPath")),
             "totalCharacterCount": _to_int(work.get("totalCharacterCount")),
+            **{key: text for key, text in texts.items() if text},
         },
     )
 

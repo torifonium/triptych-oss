@@ -286,15 +286,17 @@ def test_a_work_with_books_on_different_days_has_one_event_each(events_catalog, 
     assert [(item["date"], item["label"]) for item in mine] == [("2026-10-10", "14巻"), ("2026-10-31", "16巻")]
 
 
-def test_a_book_without_a_volume_number_gets_its_title_as_the_label(events_catalog, client):
+def test_a_book_without_a_volume_number_says_what_its_title_adds(events_catalog, client):
     conn = db.connect(events_catalog)
     add_work(
         conn, "anilist:6", "単巻の作品",
-        [book("9784000000301", "単巻の作品 完全版", "2026-10-20")], first_year=2026, last_year=2026, popularity=10,
+        [book("9784000000301", "単巻の作品 完全版", "2026-10-20"), book("9784000000302", "単巻の作品", "2026-10-21")],
+        first_year=2026, last_year=2026, popularity=10,
     )
     conn.close()
-    item = next(i for i in book_items(client) if i["clusterId"] == "anilist:6")
-    assert item["label"] == catalog_api._book_next_label("単巻の作品", "単巻の作品 完全版") == "完全版"
+    item, plain = [i for i in book_items(client) if i["clusterId"] == "anilist:6"]
+    assert item["label"] == catalog_api._book_next_label("単巻の作品", "単巻の作品 完全版", None) == "完全版"
+    assert plain["label"] == ""  # not the work's title once more
     assert item["cover"] is None
 
 

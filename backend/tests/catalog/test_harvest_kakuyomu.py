@@ -202,6 +202,13 @@ def test_to_entry_converts_a_recorded_work():
     }
 
 
+def test_the_authors_own_introduction_and_catchphrase_are_kept():
+    state, works, _ = recorded_page()
+    work = {**works[0], "introduction": " 見本の紹介文。\n", "catchphrase": "見本のひとこと"}
+    extra = kakuyomu.to_entry(state, work, "異世界ファンタジー").extra  # type: ignore[union-attr]
+    assert (extra["story"], extra["catch"]) == ("見本の紹介文。", "見本のひとこと")
+
+
 def test_completed_works_and_isbns_come_through():
     state, works, _ = recorded_page()
     by_id = {w["id"]: w for w in works}

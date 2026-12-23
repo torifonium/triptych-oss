@@ -16,7 +16,7 @@ import type {
 export const KIND_ORDER: readonly CatalogKind[] = ['novel', 'manga', 'anime', 'web-novel', 'book'];
 
 export const KIND_LABELS: Record<CatalogKind, string> = {
-  novel: '原作小説',
+  novel: '小説',
   manga: '漫画',
   anime: 'アニメ',
   'web-novel': 'Web小説',
@@ -83,7 +83,7 @@ export function entryStatusLabel(entry: Pick<CatalogEntry, 'kind' | 'status'>): 
   if (!entry.status) return null;
   if (entry.kind === 'anime') return animeStatusLabel(entry.status);
   const upper: Record<string, string> = {
-    RELEASING: '連載中',
+    RELEASING: entry.kind === 'novel' ? '刊行中' : '連載中',
     NOT_YET_RELEASED: '発売予定',
     FINISHED: '完結',
     CANCELLED: '中止',
@@ -143,7 +143,7 @@ export function formatEntryPeriod(
   if (entry.kind === 'book') return start;
   const end = entry.endDate ? formatEntryDate(entry.endDate, entry.endPrecision ?? entry.startPrecision) : null;
   if (end && end !== start) return `${start}〜${end}`;
-  if (!end && (entry.status === 'RELEASING' || entry.status === '連載中')) return `${start}〜`;
+  if (!end && ['RELEASING', 'HIATUS', '連載中'].includes(entry.status ?? '')) return `${start}〜`;
   return start;
 }
 
@@ -206,27 +206,6 @@ export function namesLine(names: readonly string[], limit = 3): string {
   const shown = names.slice(0, limit).join(' / ');
   const rest = names.length - limit;
   return rest > 0 ? `${shown} ほか${rest}` : shown;
-}
-
-export const LINK_METHOD_LABELS: Record<string, string> = {
-  'title-exact': '題名一致',
-  'title-year': '題名・年一致',
-  synonym: '別名一致',
-  'title-prefix': '題名前方一致',
-  series: 'シリーズ名一致',
-  'base-title': '題名の本体一致',
-};
-
-/** 非 AniList の行の結び付き（`題名一致 85%`）。AniList の行や情報の無い行は null。 */
-export function linkBadge(
-  entry: Pick<CatalogEntry, 'source' | 'linkMethod' | 'linkConfidence'>,
-): string | null {
-  if (entry.source === 'anilist') return null;
-  const method = entry.linkMethod ?? null;
-  const confidence = entry.linkConfidence ?? null;
-  if (method === null && confidence === null) return null;
-  const label = method === null ? '照合' : (LINK_METHOD_LABELS[method] ?? method);
-  return confidence === null ? label : `${label} ${Math.round(confidence * 100)}%`;
 }
 
 // ---------------------------------------------------------------------------

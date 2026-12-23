@@ -782,7 +782,7 @@ def test_detail_entry_fields(built, client):
     # the AniList source (LIGHT_NOVEL / MANGA / ...) tells an adaptation from the original
     assert "sourceMaterial" in anime and entries["ndl:books/9784000000010"]["sourceMaterial"] is None
     assert entries["anilist:100"]["url"] == "https://anilist.co/manga/100"
-    assert entries["ndl:books/9784000000010"]["extra"] == {"isbn": "9784000000010", "publisher": "ヒーロー文庫"}
+    assert entries["ndl:books/9784000000010"]["extra"] == {"isbn": "9784000000010", "publisher": "ヒーロー文庫", "volumeLabel": None}
     assert entries["ndl:books/9784000000010"]["volumes"] is None
 
 
@@ -1045,9 +1045,9 @@ def test_status_and_season_filters_show_the_cover_of_the_matching_season(catalog
 def test_upcoming_books_sort_and_show_the_next_book_not_the_next_episode(catalog_path, client, today):
     conn = db.connect(catalog_path)
     add_work(
-        conn, "anilist:910001", "冰剣の魔術師",
+        conn, "anilist:910001", "冰剣の魔術師が世界を統べる",
         [
-            E("anilist", "910001", "anime", "冰剣の魔術師", format="TV", status="RELEASING"),
+            E("anilist", "910001", "anime", "冰剣の魔術師が世界を統べる", format="TV", status="RELEASING"),
             E("ndl", "9784000000101", "book", "冰剣の魔術師が世界を統べる(9)", start_date="2026-12-20", start_precision="day",
               extra={"isbn": "9784000000101"}),
         ],
@@ -1081,24 +1081,29 @@ def test_upcoming_books_sort_and_show_the_next_book_not_the_next_episode(catalog
     assert rows == [
         ("anilist:910002", "2026-10-16", "day", "2巻"),
         ("anilist:910001", "2026-12-20", "day", "9巻"),  # the anime's next episode is not what a book list shows
-        ("ndl:9784000000104", "2027-01-01", "month", "来年の本"),
+        ("ndl:9784000000104", "2027-01-01", "month", None),  # its title is the work's: nothing to add
     ]
     assert body["total"] == 3
 
 
 @pytest.mark.parametrize(
-    "work, book, label",
+    "work, book, extra, label",
     [
-        ("執愛サイケデリカ", "執愛サイケデリカ(2)", "2巻"),
-        ("冰剣の魔術師", "冰剣の魔術師が世界を統べる(9)", "9巻"),
-        ("スライム倒して300年、知らないうちにレベルＭＡＸになってました", "スライム倒して300年、知らないうちにレベルMAXになってました30", "30巻"),
-        ("妄想先生", "妄想先生 10", "10巻"),
-        ("来年の本", "来年の本", "来年の本"),
-        ("本好きの下剋上", "本好きの下剋上 短編集", "短編集"),
+        ("空の宿", "空の宿(2)", {"series": "空の宿", "volume": "(2)"}, "2巻"),
+        ("空の宿〜女将の帳簿〜", "空の宿(9) ~女将の帳簿~", {"series": "空の宿", "volume": "(9)"}, "9巻"),  # the short form of the title
+        ("空の宿 レベルＭＡＸ", "空の宿 レベルMAX30", {"series": "空の宿 レベルMAX", "volume": "30"}, "30巻"),
+        ("空の宿", "空の宿 冬の編6", {"series": "空の宿 冬の編", "volume": "6"}, "冬の編 6巻"),  # which series, which volume
+        ("空の宿", "海の宿 03", {"series": "海の宿", "volume": "03"}, "海の宿 3巻"),
+        ("空の宿(仮)", "空の宿〈仮〉 2", {"series": "空の宿〈仮〉", "volume": "2"}, "2巻"),  # a mark alone is no name
+        ("空の宿", "空の宿 巻116", {"series": "空の宿", "volume": "巻116"}, "116巻"),
+        ("空の宿", "空の宿(5)(完)", {"via": "jpro", "jpro": {"title": "空の宿(5)(完)", "volume": "(5)"}}, "5巻（完結）"),
+        ("空の宿", "空の宿 10", {}, "10巻"),
+        ("空の宿", "空の宿", {}, ""),  # nothing to add to the title
+        ("空の宿", "空の宿 短編集", {}, "短編集"),
     ],
 )
-def test_book_next_label(work, book, label):
-    assert catalog_api._book_next_label(work, book) == label
+def test_book_next_label(work, book, extra, label):
+    assert catalog_api._book_next_label(work, book, json.dumps(extra)) == label
 
 
 def test_stats_counts_jpro_rows_within_ndl(catalog_path, client):
@@ -1117,6 +1122,23 @@ def test_stats_counts_jpro_rows_within_ndl(catalog_path, client):
     assert counts["ndl"] == 2
     assert counts["jpro"] == 1  # ndl の内数
     assert body["entries"] == 2  # 二重に足さない
+
+
+def test_sources_that_only_read_the_anilist_rows_are_left_out_without_any(catalog_path, client):
+    conn = db.connect(catalog_path)
+    add_work(conn, "narou:n1", "空の宿", [E("narou", "n1", "web-novel", "空の宿")])
+    for source in ("narou", "pv", "ticket", "wikipedia"):  # a run notes the time of every source, the idle ones too
+        db.set_meta(conn, f"harvest:{source}:at", "2026-12-24T00:00:00+00:00")
+    conn.close()
+
+    def shown() -> list[str]:
+        return [s["source"] for s in client.get("/api/catalog/stats").json()["sources"]]
+
+    assert shown() == ["narou"]
+    conn = db.connect(catalog_path)
+    add_work(conn, "anilist:1", "海の宿", [E("anilist", "1", "anime", "海の宿")])
+    conn.close()
+    assert shown() == ["anilist", "narou", "pv", "ticket", "wikipedia"]
 
 
 # -- the original medium and its covers ---------------------------------------------------

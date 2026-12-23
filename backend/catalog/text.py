@@ -8,6 +8,7 @@ import unicodedata
 from typing import Iterable, Mapping, NamedTuple, Optional
 
 _NON_WORD = re.compile(r"[\W_]+", re.UNICODE)
+_SEASON_WORDS = re.compile(r"(?<![A-Za-z])(?:season|シーズン)\s*(\d+)|(?<!\d)(\d+)(?:st|nd|rd|th)\s*season", re.IGNORECASE)
 _SPACES = re.compile(r"\s+")
 # What SQLite's lower() does: only A-Z.
 _SQLITE_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
@@ -39,9 +40,68 @@ def strip_season(value: str) -> str:
     return text
 
 
+def season_in_japanese(value: str) -> str:
+    """'アオのハコ Season２' / 'アオのハコ 2nd season' -> 'アオのハコ 第2期'."""
+    return _SEASON_WORDS.sub(lambda found: f"第{int(found[1] or found[2])}期", value)
+
+
 def title_key(value: str) -> str:
     """Normalized title without season markers — the main matching key."""
     return normalize_title(strip_season(value))
+
+
+# 画面に出す題名の整え: 全角の英数字と空白、見えない制御文字、和文の中の「, 」。「！」「～」は題名の書き方なので残す
+_WIDE = {**{0xFF10 + i: 0x30 + i for i in range(10)}, **{0xFF21 + i: 0x41 + i for i in range(26)}, **{0xFF41 + i: 0x61 + i for i in range(26)}, 0x3000: 0x20}
+_INVISIBLE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
+_LATIN_COMMA = re.compile(r"(?<=[ぁ-んァ-ヶー一-龠]), ?(?=[ぁ-んァ-ヶ一-龠])")
+# 作品の名前に要らない後ろ: 「第一部「兵士の娘」」「第1章 泡沫の花弁」、アニメの「THE ANIMATION」「(2019)」
+_PART_SUFFIX = re.compile(r"[\s　]*第[\s　]*[0-9０-９一二三四五六七八九十]+[\s　]*[部章](?![員隊活屋]).*$")
+_ANIMATION_SUFFIX = re.compile(r"[\s　]*(?:the[\s　]+animation|[(（](?:19|20)[0-9]{2}[)）])$", re.IGNORECASE)
+
+
+def tidy_title(value: str) -> str:
+    """A title as it is shown: ordinary width for letters, digits and spaces, no invisible marks."""
+    text = _LATIN_COMMA.sub("、", _INVISIBLE.sub("", value or "").translate(_WIDE))
+    return _SPACES.sub(" ", text).strip()
+
+
+# Web 小説の題名の前後に作者が付けるお知らせ（「【アニメ化決定！】」「（書籍1巻発売中）」）。「不遇職【鑑定士】」の【】は題名
+_NEWS = re.compile(
+    r"[【《\[(（][^【】《》\[\]()（）]*(?:書籍|コミカライズ|コミック|アニメ化|漫画化|連載|完結|web版|改稿|重版|発売|旧題|受賞|更新|[0-9０-９]巻)[^【】《》\[\]()（）]*[】》\])）]",
+    re.IGNORECASE,
+)
+_FORM_PREFIX = re.compile(r"^小説[\s　]+")
+
+
+def series_name(value: str) -> str:
+    """The name of the series an entry belongs to: its title without the season, the part, "THE ANIMATION" and news."""
+    text = strip_season(_NEWS.sub("", value or "").strip() or value)
+    for pattern in (_ANIMATION_SUFFIX, _PART_SUFFIX, _FORM_PREFIX):
+        text = pattern.sub("", text).strip() or text
+    return tidy_title(text)
+
+
+_TITLE_BREAK = re.compile(r"[\s　]*[-－―—~〜～:：(（\[［【<〈《「『]|[\s　]+")
+_NO_NAME = frozenset({"劇場版", "映画", "小説", "ova", "tvアニメ"})
+
+
+def shared_head(title: str, others: Iterable[str]) -> str:
+    """The longest head of `title` that another part of its series begins with, else `title`.
+
+    "うたの☆プリンスさまっ♪ マジLOVE1000%" beside "… マジLOVE2000%" -> "うたの☆プリンスさまっ♪". Heads end at a space,
+    a dash or a bracket, so "グリザイアの果実" / "グリザイアの迷宮" share none.
+    """
+    keys = [normalize_title(other) for other in others]
+    own = normalize_title(title)
+    keys = [key for key in keys if key != own]
+    if any(key.startswith(own) for key in keys):
+        return title
+    for found in reversed(list(_TITLE_BREAK.finditer(title))):
+        head = title[: found.start()].rstrip(" :：-－―—~〜～")
+        key = normalize_title(head)
+        if len(key) >= 3 and key not in _NO_NAME and any(other.startswith(key) for other in keys):
+            return head
+    return title
 
 
 # 副題の区切り。長音「ー」は含めない（題名の一部なので）
@@ -203,6 +263,7 @@ _NOTE = re.compile(
     rf"ワイド版|図書館版|決定版|改訂版)\s*[{_BRACKET_CLOSE}]"
 )
 _END_MARKS = ("完", "完結")
+_LAST_VOLUME = re.compile(rf"[{_BRACKET_OPEN}]\s*(?:{'|'.join(_END_MARKS)})\s*[{_BRACKET_CLOSE}]$")
 _KANJI_DIGITS = "一二三四五六七八九十"
 _COUNT = rf"\d{{1,3}}|[{_KANJI_DIGITS}]{{1,3}}"  # 巻の番号: 3桁まで（2024 のような年は題名の一部）
 _HALF = "[上中下前後]"
@@ -347,11 +408,31 @@ def _volume_number(volume: str) -> str:
 _LABEL_WRAPPED = re.compile(
     rf"^[{_BRACKET_OPEN}]\s*(?P<inner>[^{_BRACKET_OPEN}{_BRACKET_CLOSE}]*?)\s*[{_BRACKET_CLOSE}]$"
 )
-_LABEL_NUMBER = re.compile(rf"^(?:第\s*)?(?P<n>{_COUNT})\s*巻?$")
+_LABEL_NUMBER = re.compile(rf"^(?:第\s*|巻\s*)?(?P<n>{_COUNT})\s*巻?$")
 _LABEL_WORD = re.compile(rf"^{_VOLUME_WORD}(?P<n>\d{{1,3}})$", re.IGNORECASE)
 _LABEL_HALF = re.compile(rf"^(?P<n>{_HALF})巻?$")
 _LABEL_ALL = re.compile(r"^全\s*(?P<n>\d{1,3})\s*巻?$")
 _LABEL_TAIL = re.compile(rf"[{_BRACKET_OPEN}]\s*(?P<n>\d{{1,3}})\s*[{_BRACKET_CLOSE}]$")
+
+
+def after_title(title: str, head: str) -> str:
+    """What `title` says after the work's own title `head`: "第3期" of "葬送のフリーレン 第3期", "" of the title itself.
+    Marks, spaces and width do not count ("〜A, B〜" / "～A、B～"). All of `title` when it does not begin with `head`."""
+    text = unicodedata.normalize("NFKC", title).strip()
+    at = 0
+    for char in unicodedata.normalize("NFKC", head).lower():
+        if not char.isalnum():
+            continue
+        while at < len(text) and not text[at].isalnum():
+            at += 1
+        if at == len(text) or text[at].lower() != char:
+            return title
+        at += 1
+    rest = text[at:]
+    if at and re.match(r"[A-Za-z]{2}", text[at - 1:at + 1]):  # "BLEACHER" is not "BLEACH" and "ER"
+        return title
+    rest = rest.lstrip(" :~\u301c\uff5e-\u2010\u2013\u2014\u30fb!?\u3001\u3002,.\u2605\u2606\u266a\u25b3").rstrip(" ~\u301c-")
+    return rest[1:-1] if re.fullmatch(r"\([^()]*\)", rest) else rest
 
 
 def volume_label(volume: Optional[str]) -> Optional[str]:
@@ -381,3 +462,25 @@ def volume_label(volume: Optional[str]) -> Optional[str]:
     if re.search(r"(?:^|\s)\d{1,3}$", text):
         return f"{text}巻"
     return text
+
+
+def book_label(title: str, book: VolumeTitle, work_title: str) -> Optional[str]:
+    """What a book adds to its work's title: its volume ("5巻", "第五部 女神の化身 12巻", "28巻 エキスパンションパス",
+    "9巻（完結）" for the last one), after the name of its series when that is not the work's own ("猫猫の後宮謎解き手帳 23巻").
+
+    Without a volume, what its title says after the work's, or None when that is the work's own title (its 【…】 notes
+    aside: "【書籍化決定】…" of a Web novel).
+    """
+    volume = volume_label(book.volume)
+    if volume:
+        series = strip_adaptation(book.series)
+        name = after_title(series, work_title)
+        if not normalize_title(name) or name == series and after_title(work_title, series) != work_title:
+            name = ""  # a closing mark, or the short form of a long title ("本好きの下剋上")
+        if _LAST_VOLUME.search(unicodedata.normalize("NFKC", title).strip()):
+            volume += "（完結）"
+        return " ".join(part for part in (name, book.part, volume, book.edition) if part)
+    if normalize_title(title) in (normalize_title(work_title), normalize_title(strip_notes(work_title))):
+        return None
+    rest = after_title(title, work_title)
+    return f"{rest}巻" if rest.isdecimal() else rest

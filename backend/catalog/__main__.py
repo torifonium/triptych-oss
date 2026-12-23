@@ -8,8 +8,9 @@
 
 Sources run in order; `jpro` (NDL's 近刊 records from JPRO) comes after `ndl` and writes into
 the same `ndl:<isbn>` rows; `pv` (YouTube PVs on the official sites of the next two seasons' anime)
-and `ticket` (advance tickets on the official sites of the coming films) come last and read the AniList rows.
-`--upcoming` (the announcement months, between the weekly runs) runs only those three: AniList's anime of the
+and `ticket` (advance tickets on the official sites of the coming films) read the AniList rows, and so does
+`wikipedia` (the opening of the works' Japanese articles).
+`--upcoming` (the announcement months, between the weekly runs) runs only three: AniList's anime of the
 next two seasons, then `pv` and `ticket`.
 """
 
@@ -31,7 +32,7 @@ from .. import features
 from . import db, lock
 from .runtime import DEFAULT_TIMEOUT, HarvestResult, RealClock
 
-ALL_SOURCES = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket")
+ALL_SOURCES = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia")
 UPCOMING_SOURCES = ("anilist", "pv", "ticket")  # the only sources an --upcoming run may touch (the others stay weekly)
 OPTIONAL_SOURCES = ("anilist", "syoboi")  # each needs features.<name>_enabled() and its harvester module
 REPO_DIR = Path(__file__).resolve().parents[2]

@@ -66,12 +66,18 @@ export const route = $state<RouteMatch>(parseHash(currentHash()))
 export function initRouter(redirect?: string | null) {
   if (typeof window === 'undefined') return
   if (redirect) window.history.replaceState(window.history.state, '', redirect)
+  let opened = false
   const sync = () => {
     const next = parseHash(currentHash())
     route.name = next.name
     route.params = next.params
     route.query = next.query
+    // 新しく開いた画面は先頭から（戻る・進むは、ブラウザが覚えている位置のまま）。移った後に動かす: 前だと前の画面の位置が 0 と覚えられる
+    if (opened) window.scrollTo(0, 0)
   }
+  window.navigation?.addEventListener('navigate', (event) => {
+    opened = event.navigationType === 'push'
+  })
   window.addEventListener('hashchange', sync)
   sync()
 }

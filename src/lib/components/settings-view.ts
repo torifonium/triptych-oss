@@ -186,7 +186,9 @@ const CATALOG_SOURCE_LABELS: Record<string, string> = {
   kakuyomu: 'カクヨム',
   ndl: 'NDL Search',
   jpro: 'うち JPRO 近刊',
-  pv: 'PV（公式サイト）',
+  pv: 'PV・紹介文（公式サイト）',
+  ticket: '映画の前売り券',
+  wikipedia: 'Wikipedia',
 };
 
 export function catalogSourceLabel(source: string): string {
@@ -237,15 +239,21 @@ export const DATA_SOURCES: readonly DataSource[] = [
     note: 'アニメ・原作の作品情報、放送予定、アニメ化検知',
     feature: 'anilist',
   },
-  { name: 'しょぼいカレンダー', url: 'https://cal.syoboi.jp/', note: '放送局・配信の予定', feature: 'syoboi' },
+  { name: 'しょぼいカレンダー', url: 'https://cal.syoboi.jp/', note: '放送局・配信の予定、スタッフ・声優・主題歌・各話の題名', feature: 'syoboi' },
   {
     name: '国立国会図書館サーチ（NDL Search）',
     url: 'https://ndlsearch.ndl.go.jp/',
     note: '国立国会図書館サーチ API を利用。文庫・漫画の刊行情報（出版情報登録センター JPRO の近刊情報を含む）',
   },
-  { name: '小説家になろう', url: 'https://syosetu.com/', note: 'Web 小説の更新' },
-  { name: 'カクヨム', url: 'https://kakuyomu.jp/', note: 'Web 小説の更新' },
+  { name: '小説家になろう', url: 'https://syosetu.com/', note: 'Web 小説の更新・作者の紹介文' },
+  { name: 'カクヨム', url: 'https://kakuyomu.jp/', note: 'Web 小説の更新・作者の紹介文' },
   { name: 'openBD', url: 'https://openbd.jp/', note: '書誌情報' },
+  {
+    name: 'Wikipedia 日本語版',
+    url: 'https://ja.wikipedia.org/',
+    note: '作品の説明（記事の冒頭。CC BY-SA 4.0、記事へのリンクを付けて表示）',
+    feature: 'anilist',
+  },
 ];
 
 /** ビルド時に埋めた版（git の短いハッシュ。git が無い・埋めていなければ dev）とビルドした時刻。 */

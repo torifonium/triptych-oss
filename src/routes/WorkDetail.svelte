@@ -10,6 +10,9 @@
     updateWork,
   } from '../lib/db/store';
   import type { Edition, MediaType, Release, Work } from '../lib/db/schema';
+  import { entryOfRefs } from '../lib/catalog/about';
+  import { fetchCatalogWork } from '../lib/catalog/api';
+  import type { CatalogWorkDetail } from '../lib/catalog/types';
   import { navigate, replaceQuery, route } from '../lib/router.svelte';
   import CoverHero from '../lib/components/CoverHero.svelte';
   import EditionCard from '../lib/components/EditionCard.svelte';
@@ -18,7 +21,10 @@
   import { clearEditions, editionMark, markLabel, otherRecords, type Mark } from '../lib/marks';
   import MonoTime from '../lib/components/MonoTime.svelte';
   import OnAirLamp from '../lib/components/OnAirLamp.svelte';
+  import RelatedWorks from '../lib/components/RelatedWorks.svelte';
+  import SeasonNotes from '../lib/components/SeasonNotes.svelte';
   import SectionHead from '../lib/components/SectionHead.svelte';
+  import WorkAbout from '../lib/components/WorkAbout.svelte';
   import { workHeroCover } from '../lib/components/cover';
   import { MEDIA_TYPE_LABELS, MEDIA_TYPES } from '../lib/components/labels';
   import { seasonStartByEdition } from '../lib/components/library-view';
@@ -38,6 +44,8 @@
   let editions = $state<Edition[]>([]);
   let releases = $state<Release[]>([]);
   let allWorks = $state<Work[]>([]);
+  /** カタログの同じ作品（どんな作品か・期ごとの中身）。collector に届かない・カタログに無い時は出さない。 */
+  let catalogWork = $state<CatalogWorkDetail | null>(null);
   let loaded = $state(false);
   let today = $state(broadcastDayJst());
   /** 開いているタブ。消えた Edition を指していたら先頭などに戻す（selectedId）。 */
@@ -63,6 +71,9 @@
     chosenId && ordered.some((e) => e.id === chosenId) ? chosenId : initialEditionId(ordered, undefined, onAirIds),
   );
   const selected = $derived(ordered.find((e) => e.id === selectedId));
+  const season = $derived(
+    catalogWork && selected?.mediaType === 'anime' ? entryOfRefs(catalogWork, selected.sourceRefs) : undefined,
+  );
   // 開いている Edition の表紙（期ごとの絵・文庫の表紙）。無ければ作品の代表表紙（原作の絵）
   const cover = $derived(work ? workHeroCover(work, editions, selected, seasonStarts) : undefined);
 
@@ -115,9 +126,12 @@
     today = broadcastDayJst();
   }
 
+  let loadSeq = 0;
   $effect(() => {
     id;
+    const seq = ++loadSeq;
     loaded = false;
+    catalogWork = null;
     chosenId = undefined;
     editingTitle = false;
     addOpen = false;
@@ -127,6 +141,13 @@
       // URL で指定された Edition（Library の棚から開いた時）→ 今日放送のある Edition → 先頭
       chosenId = initialEditionId(ordered, route.query.edition, onAirIds);
       loaded = true;
+      if (!work?.catalogId) return;
+      fetchCatalogWork(work.catalogId).then(
+        (detail) => {
+          if (seq === loadSeq) catalogWork = detail;
+        },
+        () => {}, // 紹介が出ないだけ
+      );
     });
   });
 
@@ -312,6 +333,19 @@
         <p class="empty">Edition がまだありません。原作・漫画・アニメを追加すると、ここで追えます。</p>
       {/if}
 
+      {#if catalogWork}
+        <div class="about">
+          <WorkAbout detail={catalogWork} {season} />
+          {#if season}
+            {#key season.id}<SeasonNotes entry={season} />{/key}
+          {/if}
+          <RelatedWorks works={catalogWork.related ?? []} />
+          <a class="btn btn-quiet catalog-link" href={`#/catalog/${encodeURIComponent(catalogWork.id)}`}>
+            <span>ほかの期・本をカタログで見る</span>
+          </a>
+        </div>
+      {/if}
+
       <section class="add">
         {#if addOpen}
           <form class="add-form" onsubmit={onAddEdition}>
@@ -437,6 +471,16 @@
     font-size: 0.75rem;
     color: var(--muted);
   }
+  .about {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+  }
+  .catalog-link {
+    align-self: flex-start;
+    padding-left: 0;
+  }
 
   /* ─── Edition のタブ ─── */
   .tabs {
@@ -552,7 +596,7 @@
   @media (min-width: 64rem) {
     .work {
       display: grid;
-      grid-template-columns: 280px minmax(0, 1fr);
+      grid-template-columns: 300px minmax(0, 1fr);
       column-gap: 2.5rem;
       align-items: start;
     }

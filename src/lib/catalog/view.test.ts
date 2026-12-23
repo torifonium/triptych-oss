@@ -11,7 +11,6 @@ import {
   isAiringNow,
   isAnimeAiring,
   latestHarvestAt,
-  linkBadge,
   namesLine,
   yearRange,
 } from './view';
@@ -95,21 +94,6 @@ describe('entryCounts / formatLabel / namesLine', () => {
   });
 });
 
-describe('linkBadge', () => {
-  it('shows method and confidence for non-AniList rows', () => {
-    expect(linkBadge({ source: 'narou', linkMethod: 'title-exact', linkConfidence: 0.85 })).toBe('題名一致 85%');
-    expect(linkBadge({ source: 'syoboi', linkMethod: 'title-year', linkConfidence: 0.95 })).toBe('題名・年一致 95%');
-    expect(linkBadge({ source: 'ndl', linkMethod: 'series', linkConfidence: 0.85 })).toBe('シリーズ名一致 85%');
-    expect(linkBadge({ source: 'kakuyomu', linkMethod: 'title-prefix', linkConfidence: 0.6 })).toBe('題名前方一致 60%');
-    expect(linkBadge({ source: 'narou', linkMethod: 'new-method', linkConfidence: 0.9 })).toBe('new-method 90%');
-  });
-  it('shows nothing for AniList rows or rows without link data', () => {
-    expect(linkBadge({ source: 'anilist', linkMethod: null, linkConfidence: null })).toBeNull();
-    expect(linkBadge({ source: 'anilist', linkMethod: 'title-exact', linkConfidence: 0.9 })).toBeNull();
-    expect(linkBadge({ source: 'narou', linkMethod: null, linkConfidence: null })).toBeNull();
-  });
-});
-
 describe('formatJstDateTime / latestHarvestAt', () => {
   it('converts UTC to JST', () => {
     expect(formatJstDateTime('2026-10-14T03:30:00+00:00')).toBe('2026-10-14 12:30');
@@ -157,7 +141,7 @@ describe('activeFilterLabels', () => {
   it('lists the active filters in a stable order', () => {
     expect(
       activeFilterLabels({ kind: 'novel', has: ['anime'], status: 'RELEASING', year: 2026, season: 'FALL' }),
-    ).toEqual(['原作小説', 'アニメ化あり', '放送中', '2026年', '秋']);
+    ).toEqual(['小説', 'アニメ化あり', '放送中', '2026年', '秋']);
     expect(activeFilterLabels({ has: ['manga', 'anime'] })).toEqual(['漫画あり', 'アニメ化あり']);
   });
 });

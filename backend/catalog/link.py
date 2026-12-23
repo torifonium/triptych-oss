@@ -50,19 +50,24 @@ from collections import Counter
 from datetime import date, datetime
 from typing import Any, Iterable, Optional
 
+from .names import mend_names
 from .text import (
     VolumeTitle,
+    after_title,
     align_line,
+    book_label,
     fold_for_search,
     normalize_title,
     search_text,
+    season_in_japanese,
+    series_name,
+    shared_head,
     split_volume_title,
     strip_adaptation,
     strip_notes,
     strip_season,
     strip_subtitle,
     title_key,
-    volume_label,
 )
 
 JPRO_VIA = "jpro"  # extra.via of an NDL row the JPRO harvester wrote (not catalogued yet)
@@ -76,8 +81,14 @@ NAMED_RELATIONS = ("SIDE_STORY", "PARENT")
 # syoboi <-> AniList anime
 CONF_TITLE_YEAR = 0.95
 CONF_TITLE_ONLY = 0.7
+CONF_SEQUEL = 0.9  # a later season (「第2期」) of the title whose own AniList entry is missing: the work, not the season
+CONF_TITLE_DATE = 0.85  # titles written apart (「…件2」 / 「… 第2期」) of shows that started together
 SYNONYM_PENALTY = 0.1  # the match went through a synonym (略称 / AniList synonyms)
 YEAR_WINDOW = 1
+START_WINDOW = 45  # days between the starts of one show (the site gives the month, AniList the day)
+START_KEY_MIN = 4  # the shorter title of a CONF_TITLE_DATE match is at least this long
+# What the season of a broadcast row is not: the live-action film "DEATH NOTE the Last name" opened while the series ran
+OTHER_FORMATS = {"TV": ("MOVIE",), "映画": ("TV", "TV_SHORT"), "OVA": ("TV", "TV_SHORT")}
 # narou / kakuyomu <-> AniList novel (else manga)
 CONF_WEB_TITLE = 0.9
 CONF_WEB_SYNONYM = 0.85
@@ -113,6 +124,8 @@ METHOD_SYNONYM = "synonym"
 METHOD_PREFIX = "title-prefix"
 METHOD_SERIES = "series"
 METHOD_BASE = "base-title"
+METHOD_SEQUEL = "sequel"
+METHOD_TITLE_DATE = "title-date"
 
 KIND_ORDER = ("anime", "manga", "novel", "web-novel", "book")
 # 何かの翻案ではない原作（漫画・小説の代表題名に優先する）
@@ -124,15 +137,27 @@ PRECISION_RANK = {"day": 0, "month": 1, "year": 2}
 NOVELIZATION_SOURCES = frozenset(
     {"MANGA", "ANIME", "VISUAL_NOVEL", "VIDEO_GAME", "GAME", "LIVE_ACTION", "COMIC", "MULTIMEDIA_PROJECT", "PICTURE_BOOK"}
 )
+# A manga made from one of these is a comicalization, not the original work.
+COMICALIZATION_SOURCES = NOVELIZATION_SOURCES - {"MANGA", "COMIC"}
 # A manga adapted from one of these may be the comic of a Web novel (an ORIGINAL one is not, whatever its title).
 _NOVEL_SOURCES = frozenset({"LIGHT_NOVEL", "NOVEL", "WEB_NOVEL"})
+_COMIC_SOURCES = frozenset({"MANGA", "COMIC", "DOUJINSHI"})
+_GAME_SOURCES = frozenset({"VISUAL_NOVEL", "VIDEO_GAME", "GAME"})
+_PROJECT_SOURCES = frozenset({"MULTIMEDIA_PROJECT", "LIVE_ACTION", "PICTURE_BOOK"})
+# The entry that stands for a medium is one of its main series: under a third of the best one's popularity it is a side
+# book (呪術廻戦 0). An original this many times less popular than its anime does not name the work (バロン 猫の男爵 / 猫の恩返し)
+MINOR_SHARE = 3
+OBSCURE_SHARE = 20
+SIDE_FORMATS = frozenset({"ONE_SHOT", "OVA", "SPECIAL", "MUSIC"})  # a pilot, a side episode: after the series
+# One anime made from several authors' works ties none of them together: 範馬刃牙VSケンガンアシュラ, 6 LOVERS, ジャンプ+SHORTS
+OMNIBUS = frozenset({"anilist:176287", "anilist:129046", "anilist:220597"})
 
 _FAR = 10**9  # date distance when a date is missing
 
 _ENTRY_SQL = (
     "SELECT id, source, kind, title, title_native, title_romaji, title_english, title_reading, "
     "synonyms, status, start_date, start_precision, season, season_year, popularity, cover, "
-    "source_material, extra, creators FROM entries ORDER BY id"
+    "source_material, extra, creators, format FROM entries ORDER BY id"
 )
 
 
@@ -161,6 +186,7 @@ class _Row:
         "source_material",
         "extra",
         "creators",
+        "format",
         "book",
         "stored",
     )
@@ -186,6 +212,7 @@ class _Row:
             self.source_material,
             extra,
             creators,
+            self.format,
         ) = record
         self.idx = idx
         self.title = self.title or ""
@@ -235,6 +262,11 @@ def _same_author(a: set[str], b: set[str]) -> Optional[bool]:
 def _shared_authors(a: set[str], b: set[str]) -> int:
     """How many authors of `a` are also in `b` (two adaptations of one original: the artist decides)."""
     return sum(1 for x in a if any(_same_person(x, y) for y in b))
+
+
+def stated_book(title: str, extra: dict[str, Any]) -> VolumeTitle:
+    """A book's series and volume: split from its JPRO title, else as catalogued."""
+    return _upcoming_title(extra) or VolumeTitle(series=_series_text(title, extra), volume=extra.get("volume"), edition=None)
 
 
 def _upcoming_title(extra: dict[str, Any]) -> Optional[VolumeTitle]:
@@ -414,7 +446,27 @@ def _choose(cands: _Candidates, row: _Row, rows: list[_Row]) -> Optional[tuple[i
     return best
 
 
-def _match_syoboi(row: _Row, anime: _Index, rows: list[_Row], keys: _Keys) -> Optional[tuple[int, float, str]]:
+def _same_start(row: _Row, other: _Row) -> bool:
+    return _distance(row.start, other.start) <= START_WINDOW
+
+
+def _same_format(row: _Row, other: _Row) -> bool:
+    return other.format not in OTHER_FORMATS.get(row.format or "", ())
+
+
+def _one_in_the_other(a: str, b: str) -> bool:
+    """One title is the other with something added at its end or put in its middle ("X2" / "X", "X~long~Y" / "XY")."""
+    short, long = sorted((a, b), key=len)
+    if len(short) < START_KEY_MIN:
+        return False
+    head = next((i for i, (x, y) in enumerate(zip(short, long)) if x != y), len(short))
+    return head >= START_KEY_MIN and long.endswith(short[head:])
+
+
+def _match_syoboi(
+    row: _Row, anime: _Index, starts: dict[tuple[int, int], list[int]], rows: list[_Row], keys: _Keys
+) -> Optional[tuple[int, float, str]]:
+    """The AniList anime of a broadcast row: the season that started with it, else the work its title names."""
     queries: list[tuple[str, bool]] = []
     main = keys(row.title)
     if main:
@@ -436,7 +488,27 @@ def _match_syoboi(row: _Row, anime: _Index, rows: list[_Row], keys: _Keys) -> Op
                 if via_synonym or synonym_hit:
                     confidence -= SYNONYM_PENALTY
                 _put(cands, idx, confidence, method)
-    return _choose(cands, row, rows)
+    # one title can hold several seasons: the one that started with this row, not the most popular
+    best = min(
+        ((-conf, _distance(row.start, rows[idx].start), -rows[idx].pop, rows[idx].id, idx, method) for idx, (conf, method, _) in cands.items()),
+        default=None,
+    )
+    if best is not None and -best[0] >= MERGE_THRESHOLD:
+        return best[4], -best[0], best[5]
+    if row.start is not None and main:
+        month = row.start.year * 12 + row.start.month - 1
+        near = [
+            idx for m in (month - 1, month, month + 1) for idx in starts.get(divmod(m, 12), ())
+            if _same_start(row, rows[idx]) and any(_one_in_the_other(main, key) for key in _primary_keys(rows[idx], keys))
+        ]
+        if near:
+            idx = min(near, key=lambda i: (not _same_format(row, rows[i]), -rows[i].pop, rows[i].id))
+            return (idx, CONF_TITLE_DATE, METHOD_TITLE_DATE) if _same_format(row, rows[idx]) else (idx, CONF_SEQUEL, METHOD_SEQUEL)
+    if best is None:
+        return None
+    if best[5] == METHOD_TITLE_EXACT and -best[0] == CONF_TITLE_ONLY and main != normalize_title(row.title):
+        return best[4], CONF_SEQUEL, METHOD_SEQUEL
+    return best[4], -best[0], best[5]
 
 
 def _web_queries(row: _Row, keys: _Keys) -> list[str]:
@@ -490,13 +562,13 @@ def _match_web(
     return best_manga
 
 
-def _series_text(row: _Row) -> str:
-    series = row.extra.get("series")
-    return series if isinstance(series, str) and series.strip() else row.title
+def _series_text(title: str, extra: dict[str, Any]) -> str:
+    series = extra.get("series")
+    return series if isinstance(series, str) and series.strip() else title
 
 
 def _series_key(row: _Row, keys: _Keys) -> str:
-    return keys(_series_text(row))
+    return keys(_series_text(row.title, row.extra))
 
 
 # Where a subtitle, a volume title or " : " may start: the text before it is a head of the title.
@@ -568,7 +640,7 @@ def _catalogued_forms(row: _Row, keys: _Keys) -> list[tuple[str, int]]:
     The further forms are used only with the authors overlapping, so they skip short keys (BODY_KEY_MIN)
     and a key that is one of the book's authors ("萩尾望都 : 創作の泉").
     """
-    series = _series_text(row)
+    series = _series_text(row.title, row.extra)
     own = keys(series)
     if not own:
         return []
@@ -691,7 +763,10 @@ def _sibling_shelf(
 
 def _match_all(rows: list[_Row], keys: _Keys) -> list[tuple[int, int, str, float]]:
     indexes = {"anime": _Index(), "manga": _Index(), "novel": _Index()}
+    starts: dict[tuple[int, int], list[int]] = {}  # (year, month - 1) -> the anime that started then
     for row in rows:
+        if row.source == "anilist" and row.kind == "anime" and row.start is not None and row.precision != "year":
+            starts.setdefault((row.start.year, row.start.month - 1), []).append(row.idx)
         if row.source == "anilist" and row.kind in indexes:
             primary = _primary_keys(row, keys)
             indexes[row.kind].add(row.idx, primary, _synonym_keys(row, keys, primary))
@@ -702,7 +777,7 @@ def _match_all(rows: list[_Row], keys: _Keys) -> list[tuple[int, int, str, float
     links: list[tuple[int, int, str, float]] = []
     for row in rows:
         if row.source == "syoboi" and row.kind == "anime":
-            best = _match_syoboi(row, indexes["anime"], rows, keys)
+            best = _match_syoboi(row, indexes["anime"], starts, rows, keys)
         elif row.source in ("narou", "kakuyomu"):
             best = _match_web(row, indexes["novel"], indexes["manga"], rows, keys)
         elif row.source == "ndl" and row.kind == "book":
@@ -754,22 +829,84 @@ def _name_key(row: _Row) -> str:
     return fold_for_search(strip_season(row.title)).replace(" ", "").translate(_MARK_FORMS)
 
 
-def _load_merge_edges(conn: sqlite3.Connection, rows: list[_Row], index_of: dict[str, int]) -> list[tuple[int, int]]:
+def _load_merge_edges(
+    conn: sqlite3.Connection, rows: list[_Row], index_of: dict[str, int]
+) -> tuple[list[tuple[int, int]], set[int]]:
+    """The relations that make one work, and the manga / novels an anime names as its source."""
     cur = conn.cursor()
     cur.row_factory = None
     types = MERGE_RELATIONS + NAMED_RELATIONS
     marks = ", ".join("?" * len(types))
     edges: list[tuple[int, int]] = []
+    adapted: set[int] = set()
     for from_id, to_id, relation in cur.execute(
         f"SELECT from_id, to_id, relation_type FROM relations WHERE relation_type IN ({marks})", types
     ):
         a, b = index_of.get(from_id), index_of.get(to_id)
-        if a is None or b is None:
+        if a is None or b is None or from_id in OMNIBUS or to_id in OMNIBUS:
             continue
         if relation in NAMED_RELATIONS and (not _name_key(rows[a]) or _name_key(rows[a]) != _name_key(rows[b])):
             continue
         edges.append((a, b))
-    return edges
+        if relation == "SOURCE" and rows[a].kind == "anime" and rows[b].kind != "anime":
+            adapted.add(b)
+    return edges, adapted
+
+
+def _source_class(row: _Row) -> Optional[str]:
+    for name, sources in (("novel", _NOVEL_SOURCES), ("manga", _COMIC_SOURCES), ("game", _GAME_SOURCES), ("project", _PROJECT_SOURCES)):
+        if row.source_material in sources:
+            return name
+    return None
+
+
+def _book_of(anime: _Row, book: _Row) -> bool:
+    """Whether `book`, titled like `anime`, says it is of the same work: the medium the anime adapts, a book of the
+    anime, or another adaptation of the same kind of original (虚構推理's anime and manga, both of a novel)."""
+    if book.source_material == "ANIME":
+        return True
+    told = _source_class(anime)
+    if told is None:
+        return False
+    return book.kind == told or _source_class(book) == told
+
+
+def _named_edges(rows: list[_Row], edges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Edges AniList does not list: books of one name by the same author (a series and its pilot), then the books of an
+    anime that has none, when every book work of its name is by one author."""
+    uf = _UnionFind(len(rows))
+    for a, b in edges:
+        uf.union(a, b)
+    named: dict[str, list[_Row]] = {}
+    for row in rows:
+        if row.source == "anilist":
+            key = _name_key(row)
+            if len(key) >= SYNONYM_KEY_MIN:
+                named.setdefault(key, []).append(row)
+    found: list[tuple[int, int]] = []
+
+    def join(a: _Row, b: _Row) -> None:
+        if uf.find(a.idx) != uf.find(b.idx):
+            uf.union(a.idx, b.idx)
+            found.append((a.idx, b.idx))
+
+    groups = [group for group in named.values() if len(group) > 1]
+    for group in groups:
+        books = [r for r in group if r.kind != "anime"]
+        for i, a in enumerate(books):
+            for b in books[i + 1 :]:
+                if _same_author(a.creators, b.creators):
+                    join(a, b)
+    with_books = {uf.find(r.idx) for r in rows if r.source == "anilist" and r.kind != "anime"}
+    for group in groups:
+        books = [r for r in group if r.kind != "anime"]
+        for anime in (r for r in group if r.kind == "anime"):
+            if uf.find(anime.idx) in with_books:
+                continue
+            fitting = [b for b in books if _book_of(anime, b)]
+            if len({uf.find(b.idx) for b in fitting}) == 1:
+                join(anime, fitting[0])
+    return found
 
 
 def _work_keys(row: _Row, keys: _Keys) -> set[str]:
@@ -909,123 +1046,136 @@ def _best(rows: Iterable[_Row]) -> Optional[_Row]:
     return min(rows, key=lambda r: (-r.pop, r.start or date.max, r.id), default=None)
 
 
-def _first_covered(rows: Iterable[_Row], named: str = "") -> Optional[_Row]:
-    """The first series (earliest start, then the more popular) among rows that have a cover.
+def _lead_rank(rows: list[_Row]) -> Any:
+    """Sort key of one medium's entries: its main series from the first on. A pilot, a prequel volume or a side story may
+    have started earlier (呪術廻戦 0, ルリドラゴン's one-shot): side formats and far less popular entries come after."""
+    top = max((r.pop for r in rows), default=0)
+    return lambda r: (r.format in SIDE_FORMATS and r.pop < top, r.pop * MINOR_SHARE < top, r.start or date.max, -r.pop, r.id)
 
-    Rows named after the work (`named`, a normalized title) come first: an older one-shot or pilot under another
-    title (お隣の天使様's 2019 one-chapter manga) must not stand for the series.
+
+def _related(a: _Row, b: _Row, keys: _Keys) -> bool:
+    """One of the names holds the other ("ドラゴンボール" / "ドラゴンボールZ")."""
+    return any(len(min(x, y, key=len)) >= 2 and (x in y or y in x) for x in _primary_keys(a, keys) for y in _primary_keys(b, keys))
+
+
+class _Leads:
+    """The entry that stands for each medium of a work, and the medium the work comes from.
+
+    `origin` is the medium whose art and title stand for the work: what its main anime says it adapts, one step
+    further when that is the comic of a novel. A work from a game or a project goes by its anime.
     """
 
-    def is_named(row: _Row) -> bool:
-        return bool(named) and normalize_title(row.title or "").startswith(named)
+    def __init__(self, anilist: list[_Row], adapted: set[int], keys: _Keys) -> None:
+        anime = _best(r for r in anilist if r.kind == "anime")
 
-    return min(
-        (r for r in rows if r.cover),
-        key=lambda r: (not is_named(r), r.start or date.max, -r.pop, r.id),
-        default=None,
-    )
+        def original(row: _Row) -> bool:
+            made_from = NOVELIZATION_SOURCES if row.kind == "novel" else COMICALIZATION_SOURCES
+            return row.idx in adapted or row.source_material not in made_from
 
+        def series(rows: list[_Row]) -> list[_Row]:
+            """The rows of the main anime's own series: named like it, else the ones an anime adapts, else all."""
+            if anime is not None:
+                rows = [r for r in rows if _related(r, anime, keys)] or [r for r in rows if r.idx in adapted] or rows
+            return sorted(rows, key=_lead_rank(rows))
 
-def _origin(anilist: list[_Row]) -> Optional[str]:
-    """The work's original medium. The adaptations' AniList `source` decides; without one, the medium that came first."""
-    told = {r.source_material for r in anilist if r.kind in ("anime", "manga")}
-    if told & _NOVEL_SOURCES:
-        return "novel"
-    if "MANGA" in told:
-        return "manga"
-    # a novel / manga that calls itself the original (a novel from a web novel counts); both: the earlier one
-    claims = [
-        r for r in anilist
-        if (r.kind == "manga" and r.source_material == "ORIGINAL")
-        or (r.kind == "novel" and r.source_material in _NOVEL_SOURCES | {"ORIGINAL"})
-    ]
-    if claims:
-        return min(claims, key=lambda r: (r.start or date.max, -r.pop, r.id)).kind
-    if any(r.kind == "anime" and r.source_material == "ORIGINAL" for r in anilist):
-        return "anime"
-    candidates = [
-        r for r in anilist
-        if r.kind in ("anime", "manga") or (r.kind == "novel" and r.source_material not in NOVELIZATION_SOURCES)
-    ]
-    first = min(candidates, key=lambda r: (r.start or date.max, -r.pop, r.id), default=None)
-    return first.kind if first else None
+        self.anime = anime
+        self.anilist = anilist
+        self.by_kind = {kind: series([r for r in anilist if r.kind == kind]) for kind in ("novel", "manga", "anime")}
+        originals = {kind: series([r for r in anilist if r.kind == kind and original(r)]) for kind in ("novel", "manga")}
+        self.origin = self._origin(anilist, original)
+        self.novel, self.manga = (next(iter(originals[kind] or self.by_kind[kind]), None) for kind in ("novel", "manga"))
+        order = {"novel": ("novel", "manga", "anime"), "manga": ("manga", "anime", "novel"), "anime": ("anime", "manga", "novel")}
+        kinds = order.get(self.origin or "", ())
+        first = [group[0] for kind in kinds for group in [originals.get(kind) or (self.by_kind[kind] if kind == "anime" else [])] if group]
+        self.ranked = first + [self.by_kind[kind][0] for kind in kinds if self.by_kind[kind] and self.by_kind[kind][0] not in first]
 
+    def _origin(self, anilist: list[_Row], original: Any) -> Optional[str]:
+        anime, manga = self.anime, _best(r for r in anilist if r.kind == "manga")
+        told = _source_class(anime) if anime else None
+        if told == "novel":
+            return "novel"
+        if told == "manga":
+            return "novel" if manga and _source_class(manga) == "novel" else "manga"
+        if anime and (told is not None or anime.source_material == "ORIGINAL"):
+            return "anime"
+        # no anime, or one that does not say: the main book, or the original that came before it
+        books = [r for r in anilist if r.kind != "anime" and original(r)]
+        main = _best(books)
+        if main is None:
+            return "anime" if anime else None
+        if main.kind == "novel" or _source_class(main) == "novel":
+            return "novel"
+        first = min((r for r in books if r.source_material in ORIGINAL_SOURCES), key=lambda r: (r.start or date.max, -r.pop, r.id), default=main)
+        return first.kind
 
-def _covers(anilist: list[_Row], named: str = "") -> tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
-    """(origin, the work's cover, novel cover, manga cover). The original's art stands for the work; adaptations are not.
-
-    A novel-origin work (web novels that got a light novel included) shows the original novel, a manga-origin work its
-    first manga, an anime original its first season; a medium without a cover gives way to the next one.
-    """
-    novels = [r for r in anilist if r.kind == "novel"]
-    originals = [r for r in novels if r.source_material not in NOVELIZATION_SOURCES]
-    novel = _first_covered(originals, named) or _first_covered(novels, named)
-    manga = _first_covered((r for r in anilist if r.kind == "manga"), named)
-    anime = _first_covered((r for r in anilist if r.kind == "anime"), named)
-    origin = _origin(anilist)
-    order = {
-        "novel": (_first_covered(originals, named), manga, anime),
-        "manga": (manga, anime, novel),
-        "anime": (anime, manga, novel),
-    }.get(origin or "", (_best(r for r in anilist if r.cover),))
-    chosen = next((r for r in order if r is not None), None)
-    return (
-        origin,
-        chosen.cover if chosen else None,
-        novel.cover if novel else None,
-        manga.cover if manga else None,
-    )
+    def series_title(self, lead: _Row) -> str:
+        """The name of the series `lead` begins: without what only this part of it is called."""
+        return shared_head(
+            _entry_title(lead),
+            [
+                _entry_title(r)
+                for r in self.anilist
+                if r.kind == lead.kind and r.format not in SIDE_FORMATS and r.pop * MINOR_SHARE >= lead.pop
+            ],
+        )
 
 
-def _display_title(row: _Row) -> str:
+def _entry_title(row: _Row) -> str:
     title = row.title
     if row.source == "ndl":
         series = row.extra.get("series")
         if isinstance(series, str) and series.strip():
             title = series.strip()
-    return strip_season(title) or title
+    return series_name(title) or title
 
 
-def _representative(members: list[_Row]) -> _Row:
-    anilist = [r for r in members if r.source == "anilist"]
-    novels = [r for r in anilist if r.kind == "novel"]
-    tiers = (
-        [r for r in anilist if r.kind in ("novel", "manga") and r.source_material in ORIGINAL_SOURCES],
-        [r for r in novels if r.source_material not in NOVELIZATION_SOURCES],  # the original novel
-        [r for r in anilist if r.kind == "manga"],
-        novels,
-        [r for r in anilist if r.kind == "anime"],
-        [r for r in members if r.kind == "web-novel"],
-        [r for r in members if r.kind == "anime"],
-        [r for r in members if r.kind == "book"],
-        members,
-    )
-    for tier in tiers:
-        best = _best(tier)
-        if best is not None:
-            return best
-    raise ValueError("empty cluster")
+def _work_title(members: list[_Row], leads: _Leads, keys: _Keys) -> str:
+    """The original's title, or its anime's when the original has another name that few know (猫の恩返し, made from
+    バロン 猫の男爵)."""
+    if not leads.ranked:
+        for kind in ("web-novel", "anime", "book"):
+            best = _best(r for r in members if r.kind == kind)
+            if best is not None:
+                return _entry_title(best)
+        return _entry_title(members[0])
+    lead, anime = leads.ranked[0], leads.anime
+    if anime is not None and lead.pop * OBSCURE_SHARE < anime.pop and not _related(lead, anime, keys):
+        lead = leads.by_kind["anime"][0]
+    return leads.series_title(lead)
 
 
 def _book_label(row: _Row, work_title: str) -> Optional[str]:
-    """The upcoming book in the list: its volume ("5巻", "第五部 女神の化身 12巻", "28巻 エキスパンションパス").
+    return book_label(row.title, row.book or stated_book(row.title, row.extra), work_title)
 
-    A book without a volume shows its title, or nothing when that is the work's own title (its
-    【…】 notes aside: "【書籍化決定】…" of a Web novel).
-    """
-    volume = volume_label(row.extra.get("volume"))
-    if volume:
-        book = row.book
-        return " ".join(part for part in (book and book.part, volume, book and book.edition) if part)
-    if normalize_title(row.title) in (normalize_title(work_title), normalize_title(strip_notes(work_title))):
-        return None
-    return row.title
+
+def _start_label(row: _Row, work_title: str) -> str:
+    """The season that starts: what its title adds to the work's ("第3期"), or that it starts."""
+    rest, name = after_title(row.title, work_title), series_name(row.title)
+    if rest == row.title and after_title(work_title, name) != work_title:
+        rest = after_title(row.title, name)  # the short form of a long title ("本好きの下剋上 第3期")
+    if not rest:
+        return "公開" if row.format in ("MOVIE", "映画") else "放送開始"
+    return f"第{rest}期" if rest.isdecimal() else season_in_japanese(rest)
 
 
 def _next_event(
-    members: list[_Row], today: date, status_of: dict[int, Optional[str]], work_title: str = ""
+    members: list[_Row], today: date, status_of: dict[int, Optional[str]], work_title: str, keys: _Keys, twins: set[int]
 ) -> Optional[tuple[date, str, Optional[str]]]:
-    """Nearest upcoming (date, precision, label) on or after `today`."""
+    """Nearest upcoming (date, precision, label) on or after `today`. `twins`: broadcast rows whose season says when itself."""
+
+    def volume(row: _Row) -> tuple[str, Optional[str]]:
+        return _series_key(row, keys), _book_label(row, work_title)
+
+    # "18巻" of which? said when the work has both novels and comics
+    sides = {"漫画" if r.kind == "manga" or r.extra.get("kindHint") == "manga" else "小説" for r in members if r.kind != "anime"}
+
+    def with_side(row: _Row) -> Optional[str]:
+        label = _book_label(row, work_title)
+        side = "漫画" if row.extra.get("kindHint") == "manga" else "小説"
+        return f"{side} {label}" if label and len(sides) > 1 else label
+
+    # the library's record of a volume gives the month, the publisher's gave the day: the day tells whether it is out
+    dated = {volume(r) for r in members if r.kind == "book" and r.precision == "day"}
     candidates: list[tuple[date, int, int, Optional[str], str]] = []
 
     def add(when: Optional[date], precision: Optional[str], order: int, label: Optional[str]) -> None:
@@ -1035,16 +1185,16 @@ def _next_event(
             candidates.append((when, PRECISION_RANK[precision], order, label, precision))
 
     for row in members:
-        if row.kind == "anime":
+        if row.kind == "anime" and row.idx not in twins:
             if status_of.get(row.idx) in (None, "NOT_YET_RELEASED"):
-                add(row.start, row.precision, 0, row.title)
+                add(row.start, row.precision, 0, _start_label(row, work_title))
             upcoming = row.extra.get("nextAiringEpisode")
             if isinstance(upcoming, dict):
                 when, precision = parse_partial_date(upcoming.get("date"), "day")
                 episode = upcoming.get("episode")
-                add(when, precision, 1, f"第{episode}話" if episode is not None else row.title)
-        elif row.kind == "book":
-            add(row.start, row.precision, 2, _book_label(row, work_title))
+                add(when, precision, 1, f"第{episode}話" if episode is not None else "次回放送")
+        elif row.kind == "book" and (row.precision == "day" or volume(row) not in dated):
+            add(row.start, row.precision, 2, with_side(row))
     if not candidates:
         return None
     # ties: the label text, a missing label last
@@ -1053,10 +1203,17 @@ def _next_event(
 
 
 def _summary_row(
-    cluster_id: str, members: list[_Row], today: date, status_of: dict[int, Optional[str]]
+    cluster_id: str,
+    members: list[_Row],
+    today: date,
+    status_of: dict[int, Optional[str]],
+    adapted: set[int],
+    keys: _Keys,
+    twins: set[int],
 ) -> tuple[Any, ...]:
-    rep = _representative(members)
-    title = _display_title(rep)
+    anilist = [r for r in members if r.source == "anilist"]
+    leads = _Leads(anilist, adapted, keys)
+    title = _work_title(members, leads, keys)
     kinds_present = {r.kind for r in members}
     kinds = [k for k in KIND_ORDER if k in kinds_present]
 
@@ -1069,11 +1226,9 @@ def _summary_row(
         {(r.season_year, r.season) for r in members if r.season_year and r.season in SEASON_ORDER},
         key=lambda s: (s[0], SEASON_ORDER[s[1]]),
     )
-    upcoming = _next_event(members, today, status_of, title)
+    upcoming = _next_event(members, today, status_of, title, keys, twins)
 
-    anilist = [r for r in members if r.source == "anilist"]
     popularity = max((r.pop for r in anilist), default=0)
-    origin, cover, novel_cover, manga_cover = _covers(anilist, normalize_title(title))
 
     return (
         cluster_id,
@@ -1094,11 +1249,42 @@ def _summary_row(
         upcoming[1] if upcoming else None,
         upcoming[2] if upcoming else None,
         popularity,
-        cover,
-        origin,
-        novel_cover,
-        manga_cover,
+        next((r.cover for r in leads.ranked if r.cover), None),
+        leads.origin,
+        leads.novel.cover if leads.novel else None,
+        leads.manga.cover if leads.manga else None,
     )
+
+
+def _own_seasons(rows: list[_Row], links: list[tuple[int, int, str, float]], groups: list[list[int]]) -> dict[int, tuple[int, str, float]]:
+    """Broadcast rows whose title led to a season far from their own start -> the link they get instead.
+
+    "X(第2期)" tied to the first season of X, when AniList calls the second one "X 名古屋編": the season of the same work
+    that started with the row and has no broadcast row yet. Without one, a season that another row started with is not
+    this row's either: it is only of the work ("神之塔 工房戦", the second part of a season AniList does not split).
+    """
+    same_season = (METHOD_TITLE_YEAR, METHOD_TITLE_DATE)
+    taken = {b for _, b, method, _ in links if method in same_season}
+    begun = {b for a, b, method, _ in links if method in same_season and _same_start(rows[a], rows[b])}
+    astray = {
+        a: b for a, b, method, _ in links
+        if rows[a].precision != "year" and (method == METHOD_SEQUEL or (method in same_season and not _same_start(rows[a], rows[b])))
+    }
+    mended: dict[int, tuple[int, str, float]] = {}
+    for group in groups:
+        for a in sorted(astray.keys() & set(group)):
+            near = [
+                rows[i] for i in group
+                if i not in taken and rows[i].source == "anilist" and rows[i].kind == "anime" and rows[i].precision != "year"
+                and _same_start(rows[a], rows[i]) and _same_format(rows[a], rows[i])
+            ]
+            if near:
+                season = min(near, key=lambda r: (-r.pop, r.id)).idx
+                taken.add(season)
+                mended[a] = (season, METHOD_TITLE_DATE, CONF_TITLE_DATE)
+            elif astray[a] in begun:
+                mended[a] = (astray[a], METHOD_SEQUEL, CONF_SEQUEL)
+    return mended
 
 
 def _fts_text(row: _Row) -> str:
@@ -1118,16 +1304,21 @@ def run_link(conn: sqlite3.Connection, *, today: date) -> dict[str, Any]:
     if isinstance(today, datetime):
         today = today.date()
 
+    turned = mend_names(conn)
     cur = conn.cursor()
     cur.row_factory = None
     rows = [_Row(idx, record) for idx, record in enumerate(cur.execute(_ENTRY_SQL))]
     index_of = {row.id: row.idx for row in rows}
-    edges = _load_merge_edges(conn, rows, index_of)
+    edges, adapted = _load_merge_edges(conn, rows, index_of)
+    edges += _named_edges(rows, edges)
 
     keys = _Keys()  # shared: the work index of JPRO books reuses the keys the matching made
     links = _match_all(rows, keys)
     merged = {a: b for a, b, _, confidence in links if confidence >= MERGE_THRESHOLD}
     groups = _build_clusters(rows, edges, merged, keys)
+    mended = _own_seasons(rows, links, groups)
+    links = [(a, *mended.get(a, rest)) for a, *rest in links]
+    merged.update({a: season for a, (season, *_) in mended.items()})
 
     status_of: dict[int, Optional[str]] = {}
     for row in rows:
@@ -1140,6 +1331,11 @@ def run_link(conn: sqlite3.Connection, *, today: date) -> dict[str, Any]:
             target = merged.get(row.idx)
             status_of[row.idx] = rows[target].status if target is not None and rows[target].kind == "anime" else None
 
+    twins = {
+        a for a, b, method, _ in links
+        if method in (METHOD_TITLE_YEAR, METHOD_TITLE_DATE) and rows[b].start is not None and rows[b].precision != "year"
+    }
+
     cluster_rows: list[tuple[str, str]] = []
     summary_rows: list[tuple[Any, ...]] = []
     cluster_of: dict[int, str] = {}
@@ -1150,7 +1346,7 @@ def run_link(conn: sqlite3.Connection, *, today: date) -> dict[str, Any]:
         for row in members:
             cluster_of[row.idx] = cluster_id
             cluster_rows.append((row.id, cluster_id))
-        summary = _summary_row(cluster_id, members, today, status_of)
+        summary = _summary_row(cluster_id, members, today, status_of, adapted, keys, twins)
         summary_rows.append(summary)
         if largest is None or len(members) > largest[0] or (len(members) == largest[0] and cluster_id < largest[1]):
             largest = (len(members), cluster_id, summary[1])
@@ -1158,7 +1354,7 @@ def run_link(conn: sqlite3.Connection, *, today: date) -> dict[str, Any]:
     link_rows = [(rows[a].id, rows[b].id, method, confidence) for a, b, method, confidence in links]
     fts_rows = [(row.id, cluster_of[row.idx], _fts_text(row)) for row in rows]
     # JPRO rows whose stored series / volume differ from the ones split from their title again
-    mended = [
+    resplit = [
         (row.extra["series"], row.extra["volume"], row.id)
         for row in rows
         if row.book is not None and row.stored != (row.extra["series"], row.extra["volume"])
@@ -1183,7 +1379,7 @@ def run_link(conn: sqlite3.Connection, *, today: date) -> dict[str, Any]:
         )
         conn.executemany("INSERT INTO entries_fts (entry_id, cluster_id, text) VALUES (?, ?, ?)", fts_rows)
         conn.executemany(
-            "UPDATE entries SET extra = json_set(extra, '$.series', ?, '$.volume', ?) WHERE id = ?", mended
+            "UPDATE entries SET extra = json_set(extra, '$.series', ?, '$.volume', ?) WHERE id = ?", resplit
         )
         conn.execute("COMMIT")
     except BaseException:
@@ -1194,6 +1390,7 @@ def run_link(conn: sqlite3.Connection, *, today: date) -> dict[str, Any]:
     by_method = Counter(method for _, _, method, _ in links)
     return {
         "entries": len(rows),
+        "namesTurned": turned,
         "links": len(links),
         "linksByMethod": dict(sorted(by_method.items())),
         "clusters": len(summary_rows),

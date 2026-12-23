@@ -164,6 +164,7 @@ def test_to_entry_converts_a_recorded_serial():
         "lastUpdate": "2015-04-03",
         "flags": [],
     }
+    assert narou.to_entry({**raw, "story": "　見本の\nあらすじ。 "}).extra["story"] == "見本の\nあらすじ。"  # type: ignore[union-attr]
 
 
 def test_end_flag_means_serializing_when_one():
@@ -243,7 +244,7 @@ async def test_harvest_slices_by_genre_and_follows_the_request_contract(conn):
         "st": "1",
         "out": "json",
         "gzip": "5",
-        "of": "t-n-w-bg-g-k-gf-gl-e-ga-gp-f",
+        "of": "t-n-w-s-bg-g-k-gf-gl-e-ga-gp-f",
     }
     assert all(h["user-agent"] == runtime.USER_AGENT for h in fake.headers)
     # 1 req/s

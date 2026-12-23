@@ -34,12 +34,16 @@ from ..catalog.dto import (
     CatalogWorkPage,
     CatalogWorkSummary,
     FilmPage,
+    RelatedWork,
     SeasonItem,
     SeasonPage,
     SeasonSite,
     SeasonVideo,
+    WorkIntro,
 )
-from ..catalog.text import fold_for_search
+from ..catalog.link import stated_book
+from ..catalog.studios import STUDIO_NAMES
+from ..catalog.text import book_label, fold_for_search, season_in_japanese, volume_label
 from ..watch import reminders
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -53,7 +57,7 @@ FTS_MIN_CHARS = 3  # the trigram index needs 3+ characters; shorter queries scan
 LINK_THRESHOLD = 0.8  # links below this are only "candidates" (see link.py)
 MAX_CANDIDATES = 100
 
-SOURCE_ORDER = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket")  # jpro: harvester of the 近刊 ndl rows
+SOURCE_ORDER = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia")  # jpro: harvester of the 近刊 ndl rows
 _KIND_COLUMN = {
     "anime": "has_anime",
     "manga": "has_manga",
@@ -137,6 +141,12 @@ def get_stats() -> CatalogStats:
         ).fetchone()[0]
         if jpro_rows:
             entry_counts["jpro"] = jpro_rows
+        # kept in tables of their own, beside the entries: videos, tickets, articles (not in the total either)
+        for source, table, column in (("pv", "pv_videos", "video_id"), ("ticket", "film_tickets", "id"), ("wikipedia", "wiki", "lead")):
+            if _has_column(conn, table, column):
+                held = conn.execute(f"SELECT COUNT({column}) FROM {table}").fetchone()[0]
+                if held:
+                    entry_counts[source] = held
         error_counts = {
             row["source"]: row["n"]
             for row in conn.execute(
@@ -147,7 +157,9 @@ def get_stats() -> CatalogStats:
             row["key"].split(":")[1]: db.get_meta(conn, row["key"])
             for row in conn.execute("SELECT key FROM meta WHERE key LIKE 'harvest:%:at'")
         }
-        sources = sorted(set(entry_counts) | set(error_counts) | set(harvested), key=_source_rank)
+        # these only look up the AniList rows: without any (the public copy) they have nothing to show
+        idle = set() if entry_counts.get("anilist") else {"pv", "ticket", "wikipedia"}
+        sources = sorted((set(entry_counts) | set(error_counts) | set(harvested)) - idle, key=_source_rank)
 
         face_sums = conn.execute(
             "SELECT COUNT(*) AS works, "
@@ -242,30 +254,19 @@ _BOOK_END = (
     "ELSE e.start_date END"
 )
 _NEXT_BOOK_CTE = (
-    "WITH nb AS (SELECT cid, d, p, t, d_end FROM ("
-    "SELECT c.cluster_id AS cid, e.start_date AS d, e.start_precision AS p, e.title AS t, "
+    "WITH nb AS (SELECT cid, d, p, t, x, d_end FROM ("
+    "SELECT c.cluster_id AS cid, e.start_date AS d, e.start_precision AS p, e.title AS t, e.extra AS x, "
     f"{_BOOK_END} AS d_end, "
     f"ROW_NUMBER() OVER (PARTITION BY c.cluster_id ORDER BY {_BOOK_END}, e.start_date, e.id) AS rn "
     "FROM entries e JOIN clusters c ON c.entry_id = e.id "
     f"WHERE e.kind = 'book' AND e.start_date >= :year_start AND {_BOOK_END} >= :today"
     ") WHERE rn = 1) "
 )
-_TRAILING_VOLUME_RE = re.compile(r"(?:[(（\[［]\s*(\d+)\s*[)）\]］]|\s(\d+))$")
 
 
-def _book_next_label(work_title: str, book_title: str) -> str:
-    """'執愛サイケデリカ(2)' -> '2巻'. Without a volume number: the part after the work title, or the title."""
-    title = unicodedata.normalize("NFKC", book_title).strip()
-    match = _TRAILING_VOLUME_RE.search(title)
-    if match:
-        return f"{match.group(1) or match.group(2)}巻"
-    base = unicodedata.normalize("NFKC", work_title).strip()
-    if base and title.startswith(base):
-        rest = title[len(base):].strip(" :：-‐~〜・")
-        if rest.isdigit():  # '…なってました30' のように巻数が題名に直に付いている
-            return f"{rest}巻"
-        return rest or title
-    return title
+def _book_next_label(work_title: str, book_title: str, extra: Optional[str]) -> str:
+    """The book as the work's next event names it ("5巻", "冬の編 6巻"); "" when it only has the work's own title."""
+    return book_label(book_title, stated_book(book_title, json.loads(extra or "{}")), work_title) or ""
 
 
 _ORDER_BY: dict[str, str] = {
@@ -433,7 +434,7 @@ def list_works(
             source = f"{_NEXT_BOOK_CTE}SELECT {{cols}} FROM cluster_summary cs JOIN nb ON nb.cid = cs.cluster_id {where_sql}"
             total = conn.execute(source.format(cols="COUNT(*)"), params).fetchone()[0]
             rows = conn.execute(
-                source.format(cols=f"{_SUMMARY_COLUMNS}, {_origin_columns(conn)}, nb.d AS book_date, nb.p AS book_precision, nb.t AS book_title")
+                source.format(cols=f"{_SUMMARY_COLUMNS}, {_origin_columns(conn)}, nb.d AS book_date, nb.p AS book_precision, nb.t AS book_title, nb.x AS book_extra")
                 + " ORDER BY nb.d_end, nb.d, cs.popularity DESC, cs.title, cs.cluster_id LIMIT :limit OFFSET :offset",
                 {**params, "limit": per, "offset": (page - 1) * per},
             ).fetchall()
@@ -454,7 +455,7 @@ def list_works(
                 update={
                     "nextDate": row["book_date"],
                     "nextPrecision": row["book_precision"] or "day",
-                    "nextLabel": _book_next_label(row["title"], row["book_title"]),
+                    "nextLabel": _book_next_label(row["title"], row["book_title"], row["book_extra"]) or None,
                 }
             )
             for item, row in zip(items, rows)
@@ -465,7 +466,11 @@ def list_works(
 # -- /works/{cluster_id} --------------------------------------------------------
 
 
-def _entry(row: sqlite3.Row, link: Optional[tuple[str, float]] = None) -> CatalogEntry:
+def _studios(names: Sequence[str]) -> list[str]:
+    return [STUDIO_NAMES.get(name, name) for name in names]
+
+
+def _entry(row: sqlite3.Row, link: Optional[tuple[str, float, str]] = None) -> CatalogEntry:
     data = db.row_to_dict(row)
     return CatalogEntry(
         id=data["id"],
@@ -489,7 +494,8 @@ def _entry(row: sqlite3.Row, link: Optional[tuple[str, float]] = None) -> Catalo
         chapters=data["chapters"],
         volumes=data["volumes"],
         genres=data["genres"],
-        studios=data["studios"],
+        tags=data["tags"],
+        studios=_studios(data["studios"]),
         creators=data["creators"],
         popularity=data["popularity"],
         score=data["score"],
@@ -514,21 +520,108 @@ def _member_order(row: sqlite3.Row) -> tuple[Any, ...]:
     )
 
 
-def _best_links(rows: Iterable[sqlite3.Row]) -> dict[str, tuple[str, float]]:
-    """entry id -> (method, confidence) of its strongest link; `rows` come strongest first."""
-    best: dict[str, tuple[str, float]] = {}
+def _best_links(rows: Iterable[sqlite3.Row]) -> dict[str, tuple[str, float, str]]:
+    """entry id -> (method, confidence, AniList entry) of its strongest link; `rows` come strongest first."""
+    best: dict[str, tuple[str, float, str]] = {}
     for row in rows:
-        best.setdefault(row["a_id"], (row["method"], row["confidence"]))
+        best.setdefault(row["a_id"], (row["method"], row["confidence"], row["b_id"]))
     return best
+
+
+# Links that tie a broadcast row to one season; the other methods only say the work.
+_SAME_SEASON = ("title-year", "title-date")
+_BROADCAST_FACTS = ("staff", "cast", "songs", "subtitles")  # しょぼいカレンダー lists them in full: before AniList's
+_X_HOSTS = ("x.com", "twitter.com")
+_RELATIONS = ("PARENT", "SIDE_STORY", "SPIN_OFF", "SUMMARY", "ALTERNATIVE")  # a work related in two ways: the first of these
+MAX_RELATED = 30
+
+
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    """False on a catalog built before the column (or the table) existed: the API never alters the DB."""
+    return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
+
+
+def _host(url: str) -> str:
+    return urlparse(url).netloc.lower().removeprefix("www.")
+
+
+def _page(url: str) -> tuple[str, str, str]:
+    """What tells two links apart: not http / https, not a final slash."""
+    parts = urlparse(url)
+    return _host(url), parts.path.rstrip("/"), parts.query
+
+
+def _with_broadcast(extra: dict[str, Any], broadcasts: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
+    """An anime's `extra` with what its broadcast rows know. The official site and the X account of the show get
+    fields of their own (left out when unknown); `links` holds the other pages, each once."""
+    merged = {key: value for key, value in extra.items() if key not in ("officialSite", "links")}
+    for broadcast in reversed(broadcasts):
+        merged.update({key: broadcast[key] for key in _BROADCAST_FACTS if broadcast.get(key)})
+    links = [(name, url) for known in (extra, *broadcasts) for name, url in known.get("links") or [] if _http_url(url)]
+    official = _http_url(extra.get("officialSite")) or next(
+        (url for name, url in links if name.startswith("公式") and _host(url) not in (*_X_HOSTS, "youtube.com")), None  # not 「公式X」
+    )
+    x = next((url for _, url in links if _host(url) in _X_HOSTS), None)
+    seen = {_page(official)} if official else set()
+    others: list[list[str]] = []
+    for name, url in links:
+        if _host(url) not in _X_HOSTS and _page(url) not in seen:
+            seen.add(_page(url))
+            others.append([name, url])
+    merged.update({key: value for key, value in (("officialSite", official), ("x", x), ("links", others)) if value})
+    return merged
+
+
+def _intros(conn: sqlite3.Connection, cluster_id: str, origin: Optional[str], entries: Sequence[CatalogEntry]) -> list[WorkIntro]:
+    """What the work is about: its author's words, its official site's, the opening of its Wikipedia article.
+
+    The site speaks for the work only by its first anime: a later season's introduction gives the earlier ones away."""
+    intros: list[WorkIntro] = []
+    told = [e for e in entries if e.kind == "web-novel" and e.extra.get("story")]
+    if told:
+        web = min(told, key=lambda e: (e.source != "narou", -(e.popularity or 0), e.id))
+        intros.append(WorkIntro(source="author", text=web.extra["story"], entryId=web.id, title=web.title, url=_http_url(web.url)))
+    first = min((e for e in entries if e.kind == "anime" and e.source == "anilist" and e.startDate), key=lambda e: (e.startDate, e.id), default=None)
+    if first and first.extra.get("intro"):
+        intros.append(WorkIntro(source="official", text=first.extra["intro"], entryId=first.id, url=first.extra.get("officialSite")))
+    article = conn.execute(
+        "SELECT w.entry_id, w.title, w.lead FROM clusters c JOIN wiki w ON w.entry_id = c.entry_id JOIN entries e ON e.id = c.entry_id "
+        "WHERE c.cluster_id = ? AND w.lead IS NOT NULL ORDER BY e.kind = ? DESC, e.popularity DESC, e.id LIMIT 1",
+        (cluster_id, origin or ""),
+    ).fetchone() if _has_column(conn, "wiki", "lead") else None
+    if article:
+        url = "https://ja.wikipedia.org/wiki/" + quote(article["title"].replace(" ", "_"), safe="()")
+        intros.append(WorkIntro(source="wikipedia", text=article["lead"], entryId=article["entry_id"], title=article["title"], url=url))
+    return intros
+
+
+def _related(conn: sqlite3.Connection, cluster_id: str) -> list[RelatedWork]:
+    """The side stories, spin-offs ... of the work that are works of their own, the more popular first."""
+    marks = ", ".join("?" * len(_RELATIONS))
+    rows = conn.execute(
+        f"SELECT r.relation_type, {_SUMMARY_COLUMNS}, {_origin_columns(conn)} FROM clusters a "
+        "JOIN relations r ON r.from_id = a.entry_id JOIN clusters b ON b.entry_id = r.to_id "
+        "JOIN cluster_summary cs ON cs.cluster_id = b.cluster_id "
+        f"WHERE a.cluster_id = ? AND b.cluster_id <> ? AND r.relation_type IN ({marks})",
+        (cluster_id, cluster_id, *_RELATIONS),
+    ).fetchall()
+    works: dict[str, sqlite3.Row] = {}
+    for row in sorted(rows, key=lambda r: _RELATIONS.index(r["relation_type"])):
+        works.setdefault(row["cluster_id"], row)
+    ranked = sorted(works.values(), key=lambda r: (-(r["popularity"] or 0), r["cluster_id"]))[:MAX_RELATED]
+    return [RelatedWork(**_summary(row).model_dump(), relation=row["relation_type"]) for row in ranked]
 
 
 @router.get("/works/{cluster_id:path}", response_model=CatalogWorkDetail)
 def get_work(cluster_id: str) -> CatalogWorkDetail:
     with _open() as conn:
+        # A work's id is its smallest entry's. One that has joined another work since is still in people's libraries.
+        now = conn.execute("SELECT cluster_id FROM clusters WHERE entry_id = ?", (cluster_id,)).fetchone()
+        cluster_id = now["cluster_id"] if now else cluster_id
         summary = conn.execute(
-            f"SELECT cs.cluster_id, cs.title, cs.kinds, cs.cover, {_origin_columns(conn)} "
-            "FROM cluster_summary cs WHERE cs.cluster_id = ?",
-            (cluster_id,),
+            f"SELECT cs.cluster_id, cs.title, cs.kinds, cs.cover, cs.next_date, cs.next_precision, cs.next_label, {_PERIOD_END} >= ? AS ahead, "
+            f"{_origin_columns(conn)} FROM cluster_summary cs WHERE cs.cluster_id = ?",
+            (timeutil.today_jst(), cluster_id),
         ).fetchone()
         if summary is None:
             raise HTTPException(status_code=404, detail=WORK_NOT_FOUND)
@@ -543,7 +636,7 @@ def get_work(cluster_id: str) -> CatalogWorkDetail:
         # How each non-AniList member joined: its strongest link into this work.
         joined = _best_links(
             conn.execute(
-                "SELECT l.a_id, l.method, l.confidence FROM links l "
+                "SELECT l.a_id, l.b_id, l.method, l.confidence FROM links l "
                 "JOIN clusters ca ON ca.entry_id = l.a_id AND ca.cluster_id = :cid "
                 "JOIN clusters cb ON cb.entry_id = l.b_id AND cb.cluster_id = :cid "
                 "ORDER BY l.confidence DESC, l.b_id",
@@ -553,7 +646,7 @@ def get_work(cluster_id: str) -> CatalogWorkDetail:
         # Candidates: low-confidence links from outside rows to an AniList member of this work.
         candidate_links = _best_links(
             conn.execute(
-                "SELECT l.a_id, l.method, l.confidence FROM links l "
+                "SELECT l.a_id, l.b_id, l.method, l.confidence FROM links l "
                 "JOIN clusters cb ON cb.entry_id = l.b_id AND cb.cluster_id = :cid "
                 "LEFT JOIN clusters ca ON ca.entry_id = l.a_id "
                 "WHERE l.confidence < :threshold AND (ca.cluster_id IS NULL OR ca.cluster_id <> :cid) "
@@ -568,11 +661,34 @@ def get_work(cluster_id: str) -> CatalogWorkDetail:
             for row in conn.execute(f"SELECT * FROM entries WHERE id IN ({marks})", candidate_ids):
                 candidate_rows[row["id"]] = row
 
+        entries = [_entry(row, None if row["source"] == "anilist" else joined.get(row["id"])) for row in members]
+        sites = dict(conn.execute(
+            "SELECT s.entry_id, s.intro FROM pv_sites s JOIN clusters c ON c.entry_id = s.entry_id WHERE c.cluster_id = ?", (cluster_id,)
+        ).fetchall()) if _has_column(conn, "pv_sites", "intro") else {}
+        broadcasts: dict[str, list[dict[str, Any]]] = {}
+        for entry in entries:
+            if entry.source == "syoboi" and entry.linkMethod in _SAME_SEASON:
+                entry.twinOf = joined[entry.id][2]
+                broadcasts.setdefault(entry.twinOf, []).append(entry.extra)
+                entry.extra = {}
+        for entry in entries:
+            if entry.kind == "book":
+                entry.extra["volumeLabel"] = volume_label(entry.extra.get("volume"))
+            elif entry.kind == "anime" and entry.twinOf is None:
+                entry.extra = _with_broadcast(entry.extra, broadcasts.get(entry.id, ()))
+                if sites.get(entry.id):
+                    entry.extra["intro"] = sites[entry.id]
+        intros = _intros(conn, cluster_id, _origin(summary["origin"]), entries)
+        related = _related(conn, cluster_id)
+
     return CatalogWorkDetail(
         id=summary["cluster_id"],
         title=summary["title"],
         kinds=_kinds(summary["kinds"]),
-        entries=[_entry(row, None if row["source"] == "anilist" else joined.get(row["id"])) for row in members],
+        nextDate=summary["next_date"] if summary["ahead"] else None,
+        nextPrecision=summary["next_precision"] if summary["ahead"] else None,
+        nextLabel=summary["next_label"] if summary["ahead"] else None,
+        entries=entries,
         candidates=[
             _entry(candidate_rows[a_id], candidate_links[a_id]) for a_id in candidate_ids if a_id in candidate_rows
         ],
@@ -580,6 +696,8 @@ def get_work(cluster_id: str) -> CatalogWorkDetail:
         origin=_origin(summary["origin"]),
         novelCover=summary["novel_cover"],
         mangaCover=summary["manga_cover"],
+        intros=intros,
+        related=related,
     )
 
 
@@ -680,10 +798,12 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
     has_pv = {
         row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE name IN ('pv_videos', 'pv_sites')")
     } == {"pv_videos", "pv_sites"}
-    has_manual_at = has_pv and any(r[1] == "manual_at" for r in conn.execute("PRAGMA table_info(pv_sites)"))
+    has_manual_at = has_pv and _has_column(conn, "pv_sites", "manual_at")
+    has_intro = has_pv and _has_column(conn, "pv_sites", "intro")
     rows = conn.execute(
         "SELECT e.*, c.cluster_id" + (", s.site AS pv_site, s.status AS pv_status, s.checked_at AS pv_checked, "
         "s.message AS pv_message" if has_pv else "") + (", s.manual_at AS pv_manual_at" if has_manual_at else "")
+        + (", s.intro AS pv_intro" if has_intro else "")
         + " FROM entries e LEFT JOIN clusters c ON c.entry_id = e.id"
         + (" LEFT JOIN pv_sites s ON s.entry_id = e.id" if has_pv else "")
         + " WHERE e.source = 'anilist' AND e.kind = 'anime' AND " + where,
@@ -696,11 +816,18 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
         ):
             videos.setdefault(video["entry_id"], []).append(video)
     film_tickets = tickets.load(conn, timeutil.today_jst())
+    broadcasts: dict[str, list[dict[str, Any]]] = {}
+    for row in conn.execute(
+        f"SELECT l.b_id, s.extra FROM links l JOIN entries s ON s.id = l.a_id WHERE s.source = 'syoboi' AND l.method IN ({', '.join('?' * len(_SAME_SEASON))}) "
+        f"AND l.b_id IN ({', '.join('?' * len(rows))}) ORDER BY s.start_date, s.id",
+        (*_SAME_SEASON, *(row["id"] for row in rows)),
+    ):
+        broadcasts.setdefault(row["b_id"], []).append(json.loads(row["extra"]))
 
     items: list[SeasonItem] = []
     for row in rows:
         data = db.row_to_dict(row)
-        extra = data["extra"]
+        extra = _with_broadcast(data["extra"], broadcasts.get(row["id"], ()))
         found = sorted(videos.get(row["id"], []), key=lambda v: _VIDEO_RANK[v["kind"]])  # stable: found order within a kind
         manual = [v["found_at"] for v in found if v["origin"] == "manual"]
         shown = [
@@ -732,10 +859,16 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
                 startDate=row["start_date"],
                 startPrecision=row["start_precision"],
                 broadcast={"date": upcoming["date"], "time": upcoming.get("time")} if upcoming else None,
-                studios=data["studios"],
+                studios=_studios(data["studios"]),
+                genres=data["genres"],
+                tags=data["tags"],
+                intro=row["pv_intro"] if has_intro else None,
+                staff=extra.get("staff") or [],
+                cast=extra.get("cast") or [],
                 sourceMaterial=row["source_material"],
                 popularity=row["popularity"],
                 officialSite=_http_url(extra.get("officialSite") or (row["pv_site"] if has_pv else None)),
+                x=extra.get("x"),
                 streaming=extra.get("streaming") or [],
                 videos=shown,
                 site=site,
@@ -755,13 +888,7 @@ _EVENT_KINDS = ("anime", "book")
 _START_FORMATS = ("TV", "TV_SHORT", "ONA", "MOVIE")  # the formats of an anime that has a start day to show
 _DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _CLOCK_RE = re.compile(r"([0-9]{1,2}):([0-5][0-9])")
-_NUMBER = r"([0-9]+|[一二三四五六七八九十]+)"
-# 第2期 / Season 2 / シーズン2 / 2nd Season in the title of a season (a cour or a bare '3期生' is not one).
-_SEASON_LABELS = (
-    re.compile(f"第{_NUMBER}期(?!生)"),
-    re.compile(r"(?<![A-Za-z])(?:season|シーズン)\s*([0-9]+)", re.IGNORECASE),
-    re.compile(r"(?<![0-9])([0-9]+)(?:st|nd|rd|th)\s*season", re.IGNORECASE),
-)
+_SEASON_LABEL = re.compile(r"第(?:[0-9]+|[一二三四五六七八九十]+)期(?!生)")  # a cour or a bare '3期生' is not a season
 _VOLUME_LABEL_RE = re.compile(r"([0-9]+)巻")
 _ANIME_EVENT_COLUMNS = (
     "e.id AS entry_id, e.title AS entry_title, e.cover AS entry_cover, c.cluster_id, "
@@ -775,12 +902,8 @@ _EVENT_DAY = "(e.start_precision = 'day' OR (e.start_precision IS NULL AND lengt
 
 def _season_label(title: Optional[str]) -> Optional[str]:
     """'薬屋のひとりごと 第3期' / 'アオのハコ Season２' -> '第3期'. None when the title names no season."""
-    text = unicodedata.normalize("NFKC", title or "")
-    for pattern in _SEASON_LABELS:
-        match = pattern.search(text)
-        if match:
-            return f"第{match.group(1)}期"
-    return None
+    found = _SEASON_LABEL.search(season_in_japanese(unicodedata.normalize("NFKC", title or "")))
+    return found.group(0) if found else None
 
 
 def _event_period(first: str, last: str) -> tuple[str, str]:
@@ -934,7 +1057,7 @@ def _episode_events(
 
 
 def _volume_rank(label: str) -> int:
-    match = _VOLUME_LABEL_RE.fullmatch(label)
+    match = _VOLUME_LABEL_RE.search(label)
     return int(match.group(1)) if match else sys.maxsize
 
 
@@ -947,7 +1070,7 @@ def _book_events(conn: sqlite3.Connection, first: str, last: str) -> list[Catalo
     """
     popular = " AND cs.popularity > 0" if features.anilist_enabled() else ""
     rows = conn.execute(
-        "SELECT e.id AS entry_id, e.title AS entry_title, e.start_date, e.format, c.cluster_id, "
+        "SELECT e.id AS entry_id, e.title AS entry_title, e.extra, e.start_date, e.format, c.cluster_id, "
         f"cs.title AS work_title, cs.popularity, {_origin_columns(conn)} "
         f"{_EVENT_JOINS}"
         f"WHERE +e.kind = 'book' AND e.start_date BETWEEN ? AND ? AND e.start_precision = 'day'{popular}",
@@ -955,7 +1078,7 @@ def _book_events(conn: sqlite3.Connection, first: str, last: str) -> list[Catalo
     ).fetchall()
     chosen: dict[tuple[str, str], tuple[tuple[int, str], CatalogEvent]] = {}
     for row in rows:
-        label = _book_next_label(row["work_title"], row["entry_title"])
+        label = _book_next_label(row["work_title"], row["entry_title"], row["extra"])
         key = (row["cluster_id"], row["start_date"])
         order = (_volume_rank(label), row["entry_id"])
         if key in chosen and chosen[key][0] <= order:

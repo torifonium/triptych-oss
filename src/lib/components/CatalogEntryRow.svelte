@@ -1,21 +1,16 @@
 <script lang="ts">
   import { ExternalLink } from '@lucide/svelte';
   import type { Source } from '../db/schema';
+  import { readPlaces, watchPlaces } from '../catalog/about';
   import type { CatalogEntry, OriginCovers } from '../catalog/types';
-  import {
-    entryCounts,
-    entryStatusLabel,
-    formatEntryPeriod,
-    formatLabel,
-    linkBadge,
-    namesLine,
-  } from '../catalog/view';
+  import { entryCounts, entryStatusLabel, formatEntryPeriod, formatLabel, namesLine } from '../catalog/view';
   import { SOURCE_LABELS } from './labels';
   import { isSafeHttpUrl } from './release-view';
   import { entryCover } from './catalog-cover';
   import CatalogKindBadge from './CatalogKindBadge.svelte';
   import Cover from './Cover.svelte';
   import MonoTime from './MonoTime.svelte';
+  import SeasonNotes from './SeasonNotes.svelte';
 
   let {
     entry,
@@ -41,22 +36,20 @@
   const meta = $derived([formatLabel(entry), entryStatusLabel(entry)].filter((v): v is string => !!v));
   const figures = $derived([period, ...entryCounts(entry)].filter((v): v is string => !!v));
   const cover = $derived(entryCover(entry, covers));
-  const link = $derived(linkBadge(entry));
   const href = $derived(entry.url && isSafeHttpUrl(entry.url) ? entry.url : null);
-  const creators = $derived(namesLine(entry.creators));
-  const studios = $derived(namesLine(entry.studios));
+  const people = $derived(entry.kind === 'anime' ? ['制作', namesLine(entry.studios)] : ['作者', namesLine(entry.creators)]);
+  const places = $derived(entry.kind === 'anime' ? watchPlaces(entry) : readPlaces(entry));
 </script>
 
-<div class="row-hover flex items-start gap-2.5 py-2.5" style="border-bottom: 1px solid var(--line); min-width: 0;">
-  <Cover src={cover.url} title={cover.title} mediaType={cover.mediaType} size="xs" />
-  <div class="min-w-0 flex-1">
-    <p class="text-sm" style="overflow-wrap: anywhere;">{entry.title}</p>
+<div class="row-hover flex items-start gap-3 py-3" style="border-bottom: 1px solid var(--line); min-width: 0;">
+  <Cover src={cover.url} title={cover.title} mediaType={cover.mediaType} size="s" />
+  <div class="body">
+    <p class="title">{entry.title}</p>
 
-    <p class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style="color: var(--muted);">
+    <p class="meta">
       {#if showKind}
         <CatalogKindBadge kind={entry.kind} />
       {/if}
-      <span style="white-space: nowrap;">{sourceLabel}</span>
       {#each meta as item}
         <span style="white-space: nowrap;">{item}</span>
       {/each}
@@ -64,31 +57,28 @@
         <MonoTime text={item} />
       {/each}
     </p>
-
-    {#if creators}
-      <p class="text-[11px]" style="color: var(--muted); overflow-wrap: anywhere;">作者 {creators}</p>
+    {#if people[1]}
+      <p class="meta">{people[0]} {people[1]}</p>
     {/if}
-    {#if studios}
-      <p class="text-[11px]" style="color: var(--muted); overflow-wrap: anywhere;">制作 {studios}</p>
-    {/if}
-
-    {#if href || link}
-      <p class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]" style="color: var(--muted);">
+    {#if places.length > 0 || href}
+      <p class="meta">
+        {#if places.length > 0}<span>{entry.kind === 'anime' ? '配信' : '読める所'}</span>{/if}
+        {#each places as place (place.text)}
+          {#if place.href}
+            <a href={place.href} target="_blank" rel="noopener noreferrer">{place.text}<span class="sr-only">（新しいタブ）</span></a>
+          {:else}
+            <span>{place.text}</span>
+          {/if}
+        {/each}
         {#if href}
-          <a
-            {href}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center gap-1 underline"
-            style="white-space: nowrap; color: var(--fg);"
-            aria-label={`${entry.title} を ${sourceLabel} で開く`}
-            >{sourceLabel} で開く<ExternalLink size={11} aria-hidden="true" /></a
+          <a {href} target="_blank" rel="noopener noreferrer" aria-label={`${entry.title} を ${sourceLabel} で開く（新しいタブ）`}
+            >{sourceLabel}<ExternalLink size={11} aria-hidden="true" /></a
           >
         {/if}
-        {#if link}
-          <span class="type-label" style="text-transform: none; letter-spacing: 0.06em;">{link}</span>
-        {/if}
       </p>
+    {/if}
+    {#if entry.kind === 'anime'}
+      <SeasonNotes {entry} />
     {/if}
   </div>
 
@@ -113,3 +103,37 @@
     </button>
   {/if}
 </div>
+
+<style>
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    flex: 1;
+    min-width: 0;
+  }
+  .title {
+    margin: 0;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.1rem 0.6rem;
+    margin: 0;
+    font-size: 0.6875rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .meta a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    min-height: 24px;
+    color: var(--fg);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>

@@ -74,19 +74,18 @@
     flex: 1;
     min-width: 0;
   }
-  .title,
-  .label {
+  .title {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .title {
     font-size: 0.8125rem;
     line-height: 1.4;
     color: color-mix(in srgb, var(--fg) 72%, var(--bg));
   }
+  /* 巻の番号が後ろに来るので、切らずに折り返す */
   .label {
+    overflow-wrap: anywhere;
     font-size: 11px;
     line-height: 1.35;
     color: var(--muted);

@@ -74,6 +74,7 @@ class CatalogEntry(BaseModel):
     chapters: Optional[int] = None
     volumes: Optional[int] = None
     genres: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
     studios: list[str] = Field(default_factory=list)
     creators: list[str] = Field(default_factory=list)
     popularity: Optional[int] = None
@@ -85,18 +86,38 @@ class CatalogEntry(BaseModel):
     # How this entry joined the work: None for AniList members, else the link that attached it
     linkMethod: Optional[str] = None
     linkConfidence: Optional[float] = None
+    twinOf: Optional[str] = None  # the AniList season a broadcast row is about: that entry's `extra` holds what this row knows
+
+
+class WorkIntro(BaseModel):
+    """What a work is about, in the words of its author, of its official site, or the opening of its Wikipedia article."""
+
+    source: Literal["author", "official", "wikipedia"]
+    text: str
+    entryId: str
+    title: Optional[str] = None  # the page's own title: the Web novel's, the article's
+    url: Optional[str] = None
+
+
+class RelatedWork(CatalogWorkSummary):
+    relation: Literal["PARENT", "SIDE_STORY", "SPIN_OFF", "SUMMARY", "ALTERNATIVE"]  # what it is to this work
 
 
 class CatalogWorkDetail(BaseModel):
     id: str
     title: str
     kinds: list[CatalogKind]
-    entries: list[CatalogEntry]  # members, AniList first then by kind / date
+    nextDate: Optional[str] = None  # the nearest thing to come: a season, an episode, a book (None once it has passed)
+    nextPrecision: Optional[Literal["day", "month", "year"]] = None
+    nextLabel: Optional[str] = None
+    entries: list[CatalogEntry]  # members, AniList first then by kind / date; a book's `extra.volumeLabel` is its volume as shown
     candidates: list[CatalogEntry] = Field(default_factory=list)  # low-confidence links (< 0.8)
     cover: Optional[str] = None  # the original medium's cover
     origin: Optional[Literal["novel", "manga", "anime"]] = None
     novelCover: Optional[str] = None  # the original novel's cover: for the work's novel books and web novels
     mangaCover: Optional[str] = None  # the main manga's cover: for the work's manga books
+    intros: list[WorkIntro] = Field(default_factory=list)  # the one to show first is first
+    related: list[RelatedWork] = Field(default_factory=list)  # side stories, spin-offs ... that are works of their own
 
 
 class CatalogEvent(BaseModel):
@@ -109,7 +130,7 @@ class CatalogEvent(BaseModel):
     event: CatalogEventType
     date: str  # YYYY-MM-DD (JST)
     time: Optional[str] = None  # HH:MM, JST, the real clock (not 24:30); only episodes that have one
-    label: str  # 放送開始 / 第2期 放送開始 / 公開 / 2巻 / 第3話
+    label: str  # 放送開始 / 第2期 放送開始 / 公開 / 2巻 / 第3話; "" for a book that only has the work's own title
     cover: Optional[str] = None
     popularity: int = 0
     episode: Optional[int] = None  # event == 'episode' only: the episode number, and the show's total when known
@@ -169,9 +190,15 @@ class SeasonItem(BaseModel):
     startPrecision: Optional[Literal["day", "month", "year"]] = None
     broadcast: Optional[SeasonBroadcast] = None
     studios: list[str] = Field(default_factory=list)
+    genres: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    intro: Optional[str] = None  # what the official site says the story is
+    staff: list[tuple[str, str]] = Field(default_factory=list)  # (role, names)
+    cast: list[tuple[str, str]] = Field(default_factory=list)  # (character, voice)
     sourceMaterial: Optional[str] = None
     popularity: Optional[int] = None
     officialSite: Optional[str] = None
+    x: Optional[str] = None  # the show's account on X
     streaming: list[str] = Field(default_factory=list)
     videos: list[SeasonVideo] = Field(default_factory=list)
     site: Optional[SeasonSite] = None

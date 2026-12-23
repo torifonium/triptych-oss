@@ -12,7 +12,17 @@ import pytest
 
 from backend.catalog import db
 from backend.catalog.link import run_link
-from backend.catalog.text import base_title_key, strip_adaptation, strip_subtitle, title_key, volume_label
+from backend.catalog.text import (
+    after_title,
+    base_title_key,
+    series_name,
+    shared_head,
+    strip_adaptation,
+    strip_subtitle,
+    tidy_title,
+    title_key,
+    volume_label,
+)
 
 TODAY = date(2026, 10, 14)
 RUN_SLOW = os.environ.get("TRIPTYCH_SLOW") == "1"  # pytest.ini registers no "slow" marker
@@ -801,7 +811,7 @@ def test_next_label_of_a_book_is_its_volume(tmp_path):
     assert label("ndl:2") == "4巻"
     assert label("ndl:3") == "第五部 女神の化身 12巻"
     assert label("ndl:4") is None
-    assert label("ndl:5") == "ハイキュー!! キャラクターリミックス 絆 及川と岩泉"
+    assert label("ndl:5") == "キャラクターリミックス 絆 及川と岩泉"  # without the title the page already shows
     assert label("ndl:6") is None  # the Web novel's title with its 【…】 note is the same title
 
 
@@ -825,7 +835,7 @@ def test_next_date_prefers_the_nearest_with_month_start_for_partial_dates(tmp_pa
 
     s = _summary(conn, _cluster(conn, "anilist:1"))
     # 2026-10 (month) still covers today and sorts by its first day, before 10-20
-    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-10-01", "month", "未来の作品 5")
+    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-10-01", "month", "5巻")
     assert s["anime_status"] == "NOT_YET_RELEASED"
 
 
@@ -853,13 +863,13 @@ def test_next_date_from_episode_unaired_anime_and_year_precision(tmp_path):
     s = _summary(conn, "anilist:1")
     assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-10-17", "day", "第3話")
     s = _summary(conn, "anilist:10")
-    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-01-01", "year", "来年の作品")
+    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-01-01", "year", "放送開始")
     s = _summary(conn, "anilist:20")
     assert (s["next_date"], s["next_precision"], s["next_label"]) == (None, None, None)
     s = _summary(conn, _cluster(conn, "syoboi:30"))
     assert s["next_date"] is None and s["anime_status"] == "RELEASING"
     s = _summary(conn, "syoboi:40")
-    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-12-01", "month", "秋の新作")
+    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-12-01", "month", "放送開始")
     assert s["anime_status"] is None
 
 
@@ -1404,3 +1414,384 @@ def test_a_cover_comes_from_an_entry_named_after_the_work_before_an_older_one_sh
         _anilist(4, "manga", "お隣の天使様 after", popularity=2911, start_date="2023-12-07", source_material="LIGHT_NOVEL", cover="https://img/after.jpg"),
     ])
     assert s["manga_cover"] == "https://img/manga.jpg"
+
+
+# --------------------------------------------------------------------------- the main line decides, not a side book
+
+
+def test_a_side_novel_or_its_anime_does_not_make_a_manga_a_novel_work(tmp_path):
+    """進撃の巨人: a prequel novel by another author and an OVA of a spin-off novel are in the work."""
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "novel", "巨人 前日譚", format="NOVEL", popularity=900, start_date="2011-12-01", source_material="ORIGINAL", cover="https://img/prequel.jpg"),
+        _anilist(2, "manga", "巨人", format="MANGA", popularity=250000, start_date="2009-09-09", source_material="ORIGINAL", cover="https://img/manga.jpg"),
+        _anilist(3, "anime", "巨人", format="TV", popularity=1000000, start_date="2013-04-07", source_material="MANGA", cover="https://img/s1.jpg"),
+        _anilist(4, "anime", "巨人 外伝", format="OVA", popularity=90000, start_date="2017-12-08", source_material="LIGHT_NOVEL", cover="https://img/ova.jpg"),
+    ])
+    assert (s["title"], s["origin"], s["cover"]) == ("巨人", "manga", "https://img/manga.jpg")
+
+
+def test_the_anime_of_a_comic_made_from_a_novel_is_a_novel_work(tmp_path):
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "manga", "シャンフロ", format="MANGA", popularity=40000, start_date="2020-07-15", source_material="WEB_NOVEL", cover="https://img/manga.jpg"),
+        _anilist(2, "anime", "シャンフロ", format="TV", popularity=190000, start_date="2023-10-01", source_material="MANGA", cover="https://img/s1.jpg"),
+    ])
+    assert (s["origin"], s["cover"]) == ("novel", "https://img/manga.jpg")
+
+
+@pytest.mark.parametrize("early", [
+    {"title": "廻戦 0 高専", "format": "MANGA", "popularity": 72000},  # a prequel volume: under a third of the series
+    {"title": "廻戦", "format": "ONE_SHOT", "popularity": 200000},  # the pilot
+])
+def test_the_series_stands_for_the_work_before_an_earlier_pilot_or_prequel(tmp_path, early):
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "manga", start_date="2017-04-28", source_material="ORIGINAL", cover="https://img/early.jpg", **early),
+        _anilist(2, "manga", "廻戦", format="MANGA", popularity=254000, start_date="2018-03-05", source_material="ORIGINAL", cover="https://img/manga.jpg"),
+        _anilist(3, "anime", "廻戦", format="TV", popularity=980000, start_date="2020-10-03", source_material="MANGA", cover="https://img/s1.jpg"),
+    ])
+    assert (s["title"], s["cover"], s["manga_cover"]) == ("廻戦", "https://img/manga.jpg", "https://img/manga.jpg")
+
+
+def test_a_sequel_more_popular_than_the_first_series_does_not_replace_it(tmp_path):
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "manga", "奇妙な冒険 第一の血統", format="MANGA", popularity=48000, start_date="1986-12-02", source_material="ORIGINAL", cover="https://img/part1.jpg"),
+        _anilist(2, "manga", "奇妙な冒険 鋼球", format="MANGA", popularity=105000, start_date="2004-01-19", source_material="ORIGINAL", cover="https://img/part7.jpg"),
+        _anilist(3, "anime", "奇妙な冒険 (TV)", format="TV", popularity=480000, start_date="2012-10-06", source_material="MANGA", cover="https://img/s1.jpg"),
+    ])
+    # what the parts share is the work's name
+    assert (s["title"], s["cover"]) == ("奇妙な冒険", "https://img/part1.jpg")
+
+
+def test_a_game_work_goes_by_its_anime_not_by_a_comic_of_it(tmp_path):
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "manga", "電撃！ピカ", format="MANGA", popularity=3000, start_date="1997-01-01", source_material="VIDEO_GAME", cover="https://img/comic.jpg"),
+        _anilist(2, "anime", "ポケット THE ANIMATION", format="TV", popularity=149000, start_date="1997-04-01", source_material="VIDEO_GAME", cover="https://img/tv.jpg"),
+    ])
+    assert (s["title"], s["origin"], s["cover"]) == ("ポケット", "anime", "https://img/tv.jpg")
+
+
+def test_a_comic_the_anime_adapts_is_the_original_even_when_it_came_from_a_game(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "manga", "ダイの冒険", format="MANGA", popularity=9000, start_date="1989-10-24", source_material="VIDEO_GAME", cover="https://img/manga.jpg"),
+        _anilist(2, "anime", "ダイの冒険 (2020)", format="TV", popularity=24000, start_date="2020-10-03", source_material="MANGA", cover="https://img/tv.jpg"),
+    ], [("anilist:2", "anilist:1", "SOURCE")])
+    run_link(conn, today=TODAY)
+    s = _summary(conn, "anilist:1")
+    assert (s["title"], s["origin"], s["cover"]) == ("ダイの冒険", "manga", "https://img/manga.jpg")
+
+
+def test_an_original_nobody_would_look_for_keeps_its_art_but_the_anime_names_the_work(tmp_path):
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "manga", "猫の男爵", format="MANGA", popularity=300, start_date="2002-05-01", source_material="ORIGINAL", cover="https://img/manga.jpg"),
+        _anilist(2, "anime", "恩返し", format="MOVIE", popularity=80000, start_date="2002-07-20", source_material="MANGA", cover="https://img/film.jpg"),
+    ])
+    assert (s["title"], s["cover"]) == ("恩返し", "https://img/manga.jpg")
+
+
+def test_the_part_of_a_series_is_not_the_name_of_the_work(tmp_path):
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "novel", "本好き ~手段を選んでいられません~ 第一部「兵士の娘」", format="NOVEL", popularity=9000, start_date="2015-01-25", source_material="WEB_NOVEL", cover="https://img/ln1.jpg"),
+        _anilist(2, "novel", "本好き ~手段を選んでいられません~ 第二部「巫女見習い」", format="NOVEL", popularity=5000, start_date="2015-07-25", source_material="WEB_NOVEL", cover="https://img/ln2.jpg"),
+    ])
+    assert (s["title"], s["cover"]) == ("本好き ~手段を選んでいられません~", "https://img/ln1.jpg")
+
+
+@pytest.mark.parametrize("raw, tidy", [
+    ("異世界マンチキン　ーＨＰ１のままでー", "異世界マンチキン ーHP1のままでー"),
+    ("〜クソゲーハンター, 神ゲーに挑まんとす〜", "〜クソゲーハンター、神ゲーに挑まんとす〜"),
+    ("翠星\u202c", "翠星"),
+    ("Kiss, Kiss", "Kiss, Kiss"),
+    ("やるき！！", "やるき！！"),  # full-width marks are how a title is written
+])
+def test_tidy_title(raw, tidy):
+    assert tidy_title(raw) == tidy
+
+
+@pytest.mark.parametrize("title, others, name", [
+    ("うた☆プリ マジLOVE1000%", ["うた☆プリ マジLOVE2000%"], "うた☆プリ"),
+    ("カード!! 先導者 overDress", ["カード!! 先導者 will+Dress"], "カード!! 先導者"),
+    ("BanD!（バンド！）", ["BanD! It's MyGo"], "BanD!"),
+    ("BanD! Roselia I: 約束", ["BanD! Roselia II: Song"], "BanD! Roselia I"),
+    ("グリザイアの果実", ["グリザイアの迷宮"], "グリザイアの果実"),  # no break in the title
+    ("怪", ["怪 唐傘"], "怪"),  # the title itself is the head
+    ("劇場版 甲", ["劇場版 乙"], "劇場版 甲"),
+    ("天才王子～そうだ、売国しよう～", [], "天才王子～そうだ、売国しよう～"),  # the original's own full title stays
+])
+def test_shared_head(title, others, name):
+    assert shared_head(title, others) == name
+
+
+@pytest.mark.parametrize("raw, name", [
+    ("【アニメ化決定！】アラフォーの異世界通販（書籍5巻発売中）", "アラフォーの異世界通販"),
+    ("不遇職【鑑定士】が実は最強だった", "不遇職【鑑定士】が実は最強だった"),
+    ("トワノ 第1章 泡沫の花弁", "トワノ"),
+    ("小説　進撃 LOST", "進撃 LOST"),
+    ("ペルソナ the Animation", "ペルソナ"),
+    ("文芸部の第七王子", "文芸部の第七王子"),
+])
+def test_series_name(raw, name):
+    assert series_name(raw) == name
+
+
+def test_the_title_and_the_art_come_from_the_series_the_main_anime_belongs_to(tmp_path):
+    """魔法少女サイト's author's earlier manga and Fate/Zero's elder sibling are in the same work."""
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "manga", "少女・ジ・エンド", format="MANGA", popularity=9000, start_date="2012-06-12", source_material="ORIGINAL", cover="https://img/end.jpg"),
+        _anilist(2, "manga", "少女サイト", format="MANGA", popularity=8000, start_date="2013-07-04", source_material="ORIGINAL", cover="https://img/site.jpg"),
+        _anilist(3, "anime", "少女サイト", format="TV", popularity=76000, start_date="2018-04-07", source_material="MANGA", cover="https://img/tv.jpg"),
+        _anilist(4, "anime", "少女サイト 特別編", format="SPECIAL", popularity=60000, start_date="2017-04-07", source_material="MANGA", cover="https://img/sp.jpg"),
+    ])
+    assert (s["title"], s["cover"]) == ("少女サイト", "https://img/site.jpg")
+
+
+def test_an_ova_that_is_the_series_itself_stands_before_its_later_films(tmp_path):
+    s = _cover_summary(tmp_path, [
+        _anilist(1, "anime", "フリクリ", format="OVA", popularity=200000, start_date="2000-04-26", source_material="ORIGINAL", cover="https://img/ova.jpg"),
+        _anilist(2, "anime", "フリクリ プログレ", format="TV", popularity=90000, start_date="2018-06-03", source_material="ORIGINAL", cover="https://img/tv.jpg"),
+    ])
+    assert (s["title"], s["cover"]) == ("フリクリ", "https://img/ova.jpg")
+
+
+# --------------------------------------------------------------------------- one work in two pieces
+
+
+def test_same_name_and_author_joins_books_anilist_does_not_relate(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "manga", "ハイキュー！！", format="ONE_SHOT", creators=["古舘春一"], start_date="2011-01-08", source_material="ORIGINAL"),
+        _anilist(2, "manga", "ハイキュー!!", format="MANGA", creators=["古舘春一"], start_date="2012-02-20", source_material="ORIGINAL"),
+        _anilist(3, "manga", "ハイキュー!!", format="MANGA", creators=["別の人"], start_date="1999-01-01"),
+        _anilist(4, "manga", "ハイキュー!!≡", format="MANGA", creators=["古舘春一"], start_date="2020-01-01"),  # told apart by a mark
+    ])
+    run_link(conn, today=TODAY)
+    assert _members(conn, "anilist:1") == {"anilist:1", "anilist:2"}
+
+
+def test_an_anime_without_books_joins_the_only_book_of_its_name_and_original(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "虚構推理", start_date="2020-01-12", source_material="NOVEL"),
+        _anilist(2, "manga", "虚構推理", creators=["片瀬茶柴", "城平京"], start_date="2015-04-20", source_material="NOVEL"),
+        _anilist(3, "anime", "暗号", start_date="2020-01-12", source_material="ORIGINAL"),
+        _anilist(4, "manga", "暗号", creators=["甲"], start_date="2020-02-01", source_material="ANIME"),
+        # an original anime and an unrelated manga of the same name
+        _anilist(5, "anime", "同級", start_date="2016-02-20", source_material="ORIGINAL"),
+        _anilist(6, "manga", "同級", creators=["乙"], start_date="1988-01-01", source_material="ORIGINAL"),
+        # two manga of the name by different people: nobody says which
+        _anilist(7, "anime", "巌窟", start_date="2004-10-06", source_material="NOVEL"),
+        _anilist(8, "manga", "巌窟", creators=["丙"], start_date="1970-01-01", source_material="NOVEL"),
+        _anilist(9, "manga", "巌窟", creators=["丁"], start_date="1980-01-01", source_material="NOVEL"),
+    ])
+    run_link(conn, today=TODAY)
+    assert _members(conn, "anilist:1") == {"anilist:1", "anilist:2"}
+    assert _members(conn, "anilist:3") == {"anilist:3", "anilist:4"}
+    assert _cluster(conn, "anilist:6") == "anilist:6"
+    assert _cluster(conn, "anilist:8") == "anilist:8"
+
+
+def test_an_anime_with_its_own_books_does_not_take_another_authors_book_of_the_name(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "花物語", start_date="2014-08-16", source_material="LIGHT_NOVEL"),
+        _anilist(2, "novel", "花物語", creators=["西尾維新"], start_date="2011-03-29", source_material="ORIGINAL"),
+        _anilist(3, "manga", "花物語", creators=["吉屋信子"], start_date="2011-01-01", source_material="NOVEL"),
+    ], [("anilist:1", "anilist:2", "SOURCE")])
+    run_link(conn, today=TODAY)
+    assert _members(conn, "anilist:1") == {"anilist:1", "anilist:2"}
+
+
+def test_an_omnibus_anime_does_not_tie_its_authors_works_together(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(176287, "anime", "刃牙VSアシュラ", source_material="MANGA"),
+        _anilist(1, "manga", "刃牙", creators=["甲"]),
+        _anilist(2, "manga", "アシュラ", creators=["乙"]),
+    ], [("anilist:176287", "anilist:1", "SOURCE"), ("anilist:176287", "anilist:2", "SOURCE")])
+    run_link(conn, today=TODAY)
+    assert _cluster(conn, "anilist:1") != _cluster(conn, "anilist:2")
+
+
+# --------------------------------------------------------------------------- the season a broadcast row belongs to
+
+
+def test_a_broadcast_row_joins_the_season_that_started_with_it(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "坂本の日々", popularity=90000, start_date="2025-01-11"),
+        _anilist(2, "anime", "坂本の日々 第2クール", popularity=30000, start_date="2025-07-15"),
+        _entry("syoboi", "7287", "anime", "坂本の日々", start_date="2025-01-01", start_precision="month"),
+        _entry("syoboi", "7488", "anime", "坂本の日々 第2クール", start_date="2025-07-01", start_precision="month"),
+    ])
+    run_link(conn, today=TODAY)
+    assert _links(conn, "syoboi:7287") == [("anilist:1", "title-year", 0.95)]
+    assert _links(conn, "syoboi:7488") == [("anilist:2", "title-year", 0.95)]
+
+
+def test_a_later_season_joins_the_work_when_its_own_entry_is_missing(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "約束の国", start_date="2019-01-10"),
+        _entry("syoboi", "5869", "anime", "約束の国(第2期)", start_date="2022-01-01", start_precision="month"),
+        _entry("syoboi", "5870", "anime", "約束の国", start_date="1990-01-01", start_precision="month"),  # a namesake, not a season
+    ])
+    run_link(conn, today=TODAY)
+    assert _links(conn, "syoboi:5869") == [("anilist:1", "sequel", 0.9)]
+    assert _cluster(conn, "syoboi:5869") == "anilist:1"
+    assert _cluster(conn, "syoboi:5870") == "syoboi:5870"
+
+
+@pytest.mark.parametrize("anilist_title, syoboi_title, joins", [
+    ("お隣の天使様 第2期", "お隣の天使様2", True),
+    ("本好きの下剋上 領主の養女", "本好きの下剋上 手段を選んでいられません 領主の養女", True),
+    ("最終楽章 ユーフォ 前編", "最終楽章 ユーフォ", True),
+    ("勇者パーティを追放された白魔導師", "勇者パーティを追放された器用貧乏", False),
+])
+def test_titles_written_apart_match_when_they_started_together(tmp_path, anilist_title, syoboi_title, joins):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", anilist_title, start_date="2026-04-03"),
+        _entry("syoboi", "1", "anime", syoboi_title, start_date="2026-04-01", start_precision="month"),
+        _entry("syoboi", "2", "anime", syoboi_title, start_date="2025-10-01", start_precision="month"),  # another cour
+    ])
+    run_link(conn, today=TODAY)
+    assert _links(conn, "syoboi:1") == ([("anilist:1", "title-date", 0.85)] if joins else [])
+    assert _links(conn, "syoboi:2") == []
+
+
+def test_a_later_season_goes_to_the_season_of_its_work_that_started_with_it(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "終わりの空", popularity=90000, start_date="2025-04-04", format="TV"),
+        _anilist(2, "anime", "終わりの空 名古屋編", popularity=30000, start_date="2025-10-10", format="TV"),
+        _anilist(3, "anime", "終わりの空 特番", popularity=50, start_date="2025-10-02", format="SPECIAL"),
+        _anilist(4, "anime", "亜人", popularity=800, start_date="2025-04-04", format="TV"),
+        _anilist(5, "anime", "亜人 2", popularity=700, start_date="2025-10-10", format="TV"),
+        _entry("syoboi", "1", "anime", "終わりの空", start_date="2025-04-01", start_precision="month", format="TV"),
+        _entry("syoboi", "2", "anime", "終わりの空(第2クール)", start_date="2025-10-01", start_precision="month", format="TV"),
+        _entry("syoboi", "4", "anime", "亜人", start_date="2025-04-01", start_precision="month", format="TV"),
+        _entry("syoboi", "5", "anime", "亜人(第2クール)", start_date="2025-10-01", start_precision="month", format="TV"),
+    ], [("anilist:2", "anilist:1", "PREQUEL"), ("anilist:3", "anilist:1", "PREQUEL"), ("anilist:5", "anilist:4", "PREQUEL")])
+    run_link(conn, today=TODAY)
+    assert _links(conn, "syoboi:1") == [("anilist:1", "title-year", 0.95)]
+    assert _links(conn, "syoboi:2") == [("anilist:2", "title-date", 0.85)]
+    assert _links(conn, "syoboi:5") == [("anilist:5", "title-date", 0.85)]  # the title is too short to go by alone
+
+
+def test_a_season_that_has_its_own_broadcast_row_takes_no_other(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "フリップ プログレ", popularity=900, start_date="2018-06-03", format="TV"),
+        _anilist(2, "anime", "フリップ オルタナ", popularity=800, start_date="2018-09-08", format="TV"),
+        _entry("syoboi", "1", "anime", "フリップ プログレ", start_date="2018-09-01", start_precision="month", format="映画"),
+        _entry("syoboi", "2", "anime", "フリップ オルタナ", start_date="2018-09-01", start_precision="month", format="映画"),
+    ], [("anilist:2", "anilist:1", "PREQUEL")])
+    run_link(conn, today=TODAY)
+    assert _links(conn, "syoboi:1") == [("anilist:1", "title-year", 0.95)]
+    assert _links(conn, "syoboi:2") == [("anilist:2", "title-year", 0.95)]
+
+
+def test_a_film_is_not_the_series_that_ran_when_it_opened(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "DEATH BOOK", start_date="2006-10-04", format="TV"),
+        _entry("syoboi", "1", "anime", "DEATH BOOK the Last name", start_date="2006-11-01", start_precision="month", format="映画"),
+    ])
+    run_link(conn, today=TODAY)
+    assert _links(conn, "syoboi:1") == [("anilist:1", "sequel", 0.9)]  # of the work, but no season of it
+
+
+def test_a_volume_already_out_by_its_day_is_not_coming_by_its_month(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "manga", "空の宿"),
+        _book(1, "空の宿 23", "空の宿", "manga", "2026-10-01", precision="month"),
+        _book(2, "空の宿 23", "空の宿", "manga", "2026-10-05"),
+        _book(3, "空の宿 24", "空の宿", "manga", "2027-03-05"),
+    ])
+    conn.execute("UPDATE entries SET extra = json_set(extra, '$.volume', substr(title, -2)) WHERE source = 'ndl'")
+    conn.commit()
+    run_link(conn, today=TODAY)
+    summary = _summary(conn, "anilist:1")
+    assert (summary["next_date"], summary["next_label"]) == ("2027-03-05", "24巻")
+
+
+@pytest.mark.parametrize("title, head, rest", [
+    ("空の宿 第3期", "空の宿", "第3期"),
+    ("空の宿・外伝～客と、女将～ 3rd season", "空の宿・外伝〜客と, 女将〜", "3rd season"),  # marks and width do not count
+    ("空の宿(第3期第2クール)", "空の宿", "第3期第2クール"),
+    ("空の宿 : 女将の手帳", "空の宿", "女将の手帳"),
+    ("空の宿△ SEASON4", "空の宿△", "SEASON4"),
+    ("空の宿!! 「絆」", "空の宿!!", "「絆」"),
+    ("空の宿", "空の宿", ""),
+    ("海の宿", "空の宿", "海の宿"),
+    ("INNKEEPER", "INN", "INNKEEPER"),
+])
+def test_what_a_title_says_after_the_works_own(title, head, rest):
+    assert after_title(title, head) == rest
+
+
+def test_the_next_event_says_what_the_work_title_does_not(tmp_path):
+    def label(*entries, relations=()):
+        for old in tmp_path.glob("catalog.db*"):
+            old.unlink()
+        conn = _open(tmp_path, entries, relations)
+        run_link(conn, today=TODAY)
+        found = _summary(conn, "anilist:1")["next_label"]
+        conn.close()
+        return found
+
+    manga = _anilist(1, "manga", "海辺の宿屋", popularity=90, creators=["空野 花"])
+    novel = _anilist(2, "novel", "海辺の宿屋", popularity=5, creators=["空野 花"])
+    later = {"status": "NOT_YET_RELEASED", "start_date": "2027-01-10", "popularity": 5}
+    assert label(manga, _anilist(3, "anime", "海辺の宿屋", format="TV", **later), relations=[("anilist:3", "anilist:1", "SOURCE")]) == "放送開始"
+    assert label(manga, _anilist(3, "anime", "海辺の宿屋", format="MOVIE", **later), relations=[("anilist:3", "anilist:1", "SOURCE")]) == "公開"
+    assert label(manga, _anilist(3, "anime", "海辺の宿屋２", format="TV", **later), relations=[("anilist:3", "anilist:1", "SOURCE")]) == "第2期"
+    assert label(manga, _upcoming("1", "海辺の宿屋(18)", "manga", "2026-11-04", creators=["空野 花"])) == "18巻"
+    # a season says its number in one way, also when its title is the short form of the work's long one
+    long = _anilist(1, "manga", "海辺の宿屋〜女将と猫の帳簿〜", popularity=90, creators=["空野 花"])
+    for title, said in (
+        ("海辺の宿屋 3rd season", "第3期"),
+        ("海辺の宿屋 Season 4", "第4期"),
+        ("海辺の宿屋第2期", "第2期"),
+        ("海辺の宿屋 5th Season 冬の編", "第5期 冬の編"),
+        ("海辺の宿屋", "放送開始"),
+        ("海辺の宿屋〜女将と猫の帳簿〜 SEASON２", "第2期"),
+        ("山の宿屋 Season 2", "山の宿屋 第2期"),
+        ("山の宿屋Ⅲ ～冬～", "山の宿屋Ⅲ ～冬～"),  # another name stays as it is written
+    ):
+        season = _anilist(3, "anime", title, format="TV", **later)
+        assert label(long, season, relations=[("anilist:3", "anilist:1", "SOURCE")]) == said, title
+    # both a novel and a comic: which one it is; a series beside the main one: its name
+    both = [("anilist:2", "anilist:1", "ADAPTATION")]
+    assert label(manga, novel, _upcoming("1", "海辺の宿屋(18)", "manga", "2026-11-04", creators=["空野 花"]), relations=both) == "漫画 18巻"
+    assert label(manga, novel, _upcoming("1", "海辺の宿屋~女将の手帳~(3)", "manga", "2026-11-04", creators=["空野 花"]), relations=both) == "漫画 女将の手帳 3巻"
+
+
+def test_a_part_the_season_does_not_split_is_a_row_of_the_work(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "海辺の宿屋", popularity=900, start_date="2024-07-07", format="TV"),
+        _entry("syoboi", "1", "anime", "海辺の宿屋", start_date="2024-07-01", start_precision="month", format="TV"),
+        _entry("syoboi", "2", "anime", "海辺の宿屋(第2期)", start_date="2024-12-01", start_precision="month", format="TV"),
+        _anilist(3, "anime", "山の宿屋", popularity=900, start_date="1998-04-03", format="TV"),
+        _entry("syoboi", "3", "anime", "山の宿屋", start_date="1998-10-01", start_precision="month", format="TV"),  # its only row
+    ])
+    run_link(conn, today=TODAY)
+    assert _links(conn, "syoboi:1") == [("anilist:1", "title-year", 0.95)]
+    assert _links(conn, "syoboi:2") == [("anilist:1", "sequel", 0.9)]
+    assert _links(conn, "syoboi:3") == [("anilist:3", "title-year", 0.95)]
+
+
+def test_a_season_is_dated_by_its_own_row_not_by_the_month_of_its_broadcast_row(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "anime", "海辺の宿屋", status="NOT_YET_RELEASED", start_date="2027-01-09", start_precision="day", format="TV"),
+        _entry("syoboi", "1", "anime", "海辺の宿屋", start_date="2027-01-01", start_precision="month", format="TV"),
+        _anilist(2, "anime", "山の宿屋", status="NOT_YET_RELEASED", start_date="2027-01-01", start_precision="year", format="TV"),
+        _entry("syoboi", "2", "anime", "山の宿屋", start_date="2027-04-01", start_precision="month", format="TV"),
+    ])
+    run_link(conn, today=TODAY)
+    known, vague = _summary(conn, "anilist:1"), _summary(conn, "anilist:2")
+    assert (known["next_date"], known["next_precision"], known["next_label"]) == ("2027-01-09", "day", "放送開始")
+    assert vague["next_date"] == "2027-01-01"  # the nearest of the two, as before
+
+
+def test_names_written_given_name_first_are_turned_round(tmp_path):
+    conn = _open(tmp_path, [
+        _anilist(1, "manga", "海辺の宿屋", creators=["太郎 海山", "博史川谷", "田中", "Pen Name", "知らない人"]),
+        _anilist(2, "anime", "海辺の宿屋", extra={"staff": [["監督", "太郎海山、博史川谷"]], "cast": [["ソラ", "花子声野"]], "duration": 24}),
+        _book("1", "海辺の宿屋 1", "海辺の宿屋", "manga", "2026-10-01", creators=["海山太郎", "中田"]),
+        _entry("syoboi", "2", "anime", "別の宿屋", extra={"staff": [["監督", "博史川谷"]], "cast": [["ヨル", "声野花子(幼少期、少年期)、川谷博史"]]}),
+    ])
+    assert run_link(conn, today=TODAY)["namesTurned"] == 2
+    row = lambda i: conn.execute("SELECT creators, extra FROM entries WHERE id = ?", (i,)).fetchone()
+    # 「博史川谷」 is how he signs, whoever 「川谷博史」 may be; two letters are too few to tell
+    assert json.loads(row("anilist:1")["creators"]) == ["海山太郎", "博史川谷", "田中", "Pen Name", "知らない人"]
+    assert json.loads(row("anilist:2")["extra"]) == {"staff": [["監督", "海山太郎、博史川谷"]], "cast": [["ソラ", "声野花子"]], "duration": 24}
+    assert run_link(conn, today=TODAY)["namesTurned"] == 0

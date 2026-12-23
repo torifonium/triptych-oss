@@ -10,7 +10,8 @@ per host, at most MAX_HOSTS hosts at once (a host's sites are visited one after 
 New video ids get their title and channel from YouTube's oEmbed; the kind comes from the title. Rows are
 written with `origin='auto'` and a row with `origin='manual'` is never touched, except that a row of either
 origin still without a title is asked again at the end of each run (title, channel, kind). `pv_sites` records how
-each site went: ok (videos found) | none | robots (the top page is disallowed) | error (top page failed).
+each site went: ok (videos found) | none | robots (the top page is disallowed) | error (top page failed),
+and `intro`: what the site says the story is (`intro_text`), from the top page or up to MAX_INTRO_PAGES story pages.
 
 `limit` caps the number of sites; `recent` and `upcoming` change nothing (the targets are always the next two seasons).
 """
@@ -32,11 +33,13 @@ import httpx
 
 from ...timeutil import JST, upcoming_seasons
 from .. import db
+from ..intro_text import description, introduction
 from ..runtime import USER_AGENT, Clock, HarvestResult, Pacer, request_with_retry
 
 SOURCE = "pv"
 MAX_HOSTS = 8
 MAX_SUBPAGES = 3
+MAX_INTRO_PAGES = 2
 MAX_REDIRECTS = 3
 OEMBED_URL = "https://www.youtube.com/oembed?format=json&url="
 
@@ -52,6 +55,7 @@ _VIDEO_ID_RES = (
     ),
 )
 _VIDEO_LINK_RE = re.compile(r"movie|video|trailer|pv|special|ムービー|映像", re.IGNORECASE)
+_INTRO_LINK_RE = re.compile(r"intro|story|about|outline|イントロ|ストーリー|あらすじ|作品紹介", re.IGNORECASE)
 _ANCHOR_RE = re.compile(r"<a\b[^>]*?\bhref\s*=\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", re.IGNORECASE | re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
 _META_CHARSET_RE = re.compile(rb"charset\s*=\s*[\"']?([A-Za-z0-9_-]+)", re.IGNORECASE)
@@ -83,14 +87,14 @@ def video_ids(text: str) -> list[str]:
     return list(found)
 
 
-def video_links(page: str, base: str) -> list[str]:
-    """Same-host links of a page whose href or text looks like a video page, in page order."""
+def page_links(page: str, base: str, wanted: re.Pattern[str]) -> list[str]:
+    """Same-host links of a page whose href or text matches `wanted`, in page order."""
     host = urlparse(base).netloc
     links: dict[str, None] = {}
     for href, inner in _ANCHOR_RE.findall(page):
         href = html.unescape(href).strip()
         text = html.unescape(_TAG_RE.sub("", inner))
-        if not (_VIDEO_LINK_RE.search(href) or _VIDEO_LINK_RE.search(text)):
+        if not (wanted.search(href) or wanted.search(text)):
             continue
         url = urljoin(base, href).split("#")[0]
         parts = urlparse(url)
@@ -214,13 +218,13 @@ class _Run:
     def _robots_message(robots: RobotFileParser) -> str:
         return "robots.txt could not be read" if getattr(robots, "unreadable", False) else "disallowed by robots.txt"
 
-    def save_site(self, entry_id: str, site: str, status: str, message: Optional[str] = None) -> None:
-        # an upsert keeps manual_at (import-pv's marker)
+    def save_site(self, entry_id: str, site: str, status: str, message: Optional[str] = None, intro: str = "") -> None:
+        # an upsert keeps manual_at (import-pv's marker), and the introduction read before when this visit found none
         self.conn.execute(
-            "INSERT INTO pv_sites (entry_id, site, status, checked_at, message) VALUES (?, ?, ?, ?, ?) "
+            "INSERT INTO pv_sites (entry_id, site, status, checked_at, message, intro) VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(entry_id) DO UPDATE SET site = excluded.site, status = excluded.status, "
-            "checked_at = excluded.checked_at, message = excluded.message",
-            (entry_id, site, status, db.utc_now(), message),
+            "checked_at = excluded.checked_at, message = excluded.message, intro = COALESCE(excluded.intro, pv_sites.intro)",
+            (entry_id, site, status, db.utc_now(), message, intro or None),
         )
         self.conn.commit()
 
@@ -261,20 +265,28 @@ class _Run:
             return self.save_site(entry_id, site, "error", str(exc))
         top_text = _decode(top)
         found: dict[str, str] = {vid: site for vid in video_ids(top_text)}
-        links = [u for u in video_links(top_text, str(top.url)) if robots.can_fetch(USER_AGENT, u) and not _above(u, site)]
-        for link in links[:MAX_SUBPAGES]:
+
+        def allowed(wanted: re.Pattern[str]) -> list[str]:
+            return [u for u in page_links(top_text, str(top.url), wanted) if robots.can_fetch(USER_AGENT, u) and not _above(u, site)]
+
+        intro = introduction(top_text)
+        videos = allowed(_VIDEO_LINK_RE)[:MAX_SUBPAGES]
+        # the story's own page only when the top does not tell it
+        for link in dict.fromkeys(videos + ([] if intro else allowed(_INTRO_LINK_RE)[:MAX_INTRO_PAGES])):
             try:
                 sub = await self.get(link)
             except httpx.HTTPError:
                 continue
             if sub.status_code < 400:
-                for vid in video_ids(_decode(sub)):
+                text = _decode(sub)
+                intro = intro or introduction(text)
+                for vid in video_ids(text):
                     found.setdefault(vid, link)
         for vid, page in found.items():
             title, channel = await self.title_of(vid)
             self.save_video(entry_id, vid, page, title, channel)
         self.result.fetched += len(found)
-        self.save_site(entry_id, site, "ok" if found else "none")
+        self.save_site(entry_id, site, "ok" if found else "none", intro=intro or description(top_text))
 
     async def fill_titles(self, now: datetime) -> None:
         """Asks oEmbed again for the next two seasons' rows still without a title: an earlier oEmbed failed,

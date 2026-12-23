@@ -58,7 +58,7 @@
       // ストレージ判定に失敗してもアプリ本体は継続動作させる
     }
 
-    // 同期（時間がかかる）を待たずに走らせる。Work の origin と、表紙の無い文庫・漫画にだけ書く（同期はアニメの表紙だけ。表紙は空の時だけトランザクションで入れる）
+    // 同期（時間がかかる）を待たずに走らせる。Work の origin・catalogId と、表紙の無い文庫・漫画にだけ書く（同期はアニメの表紙だけ。表紙は空の時だけトランザクションで入れる）
     void backfillOrigins()
     await restoreLastSync()
     // 自動同期の前に collector の機能（AniList の有無）を知る。まだ起動中なら待ち、つながったら「やること」も読み直す。つながらなくても有効のまま進む
@@ -66,7 +66,7 @@
     if (autoSyncPlan(preferences.get('autoSync')).onLaunch) await autoSync()
   })
 
-  // 原作の媒体と、表紙の無い文庫・漫画を原作側の表紙で埋める（アニメの絵を代わりにしない）。開いている画面には次に開いた時から効く
+  // 作品の控え（カタログの作品 ID・原作の媒体）を今のカタログに合わせ、表紙の無い文庫・漫画を原作側の表紙で埋める（アニメの絵を代わりにしない）。開いている画面には次に開いた時から効く
   async function backfillOrigins() {
     try {
       await fillWorksFromCatalog()

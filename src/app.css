@@ -304,3 +304,52 @@ textarea {
     transform: none;
   }
 }
+
+/* ─── 折りたたみ（details）: 見出しは 46px、左の印が向きを変える ─── */
+.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 46px;
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary::before {
+  content: '';
+  flex-shrink: 0;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-inline: 0.1rem 0.15rem;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: rotate(-45deg);
+}
+.fold[open] > summary::before {
+  transform: translateY(-15%) rotate(45deg);
+}
+.fold > summary:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fold > summary::before {
+    transition: transform 0.2s ease-out;
+  }
+  /* 高さの動きは対応するブラウザだけ（ほかはすぐ開く） */
+  .fold::details-content {
+    interpolate-size: allow-keywords;
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size 0.22s ease-out,
+      content-visibility 0.22s allow-discrete;
+  }
+  .fold[open]::details-content {
+    block-size: auto;
+  }
+}

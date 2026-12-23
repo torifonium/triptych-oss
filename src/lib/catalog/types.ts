@@ -82,12 +82,36 @@ export interface CatalogEntry {
   extra: Record<string, unknown>;
   linkMethod?: string | null;
   linkConfidence?: number | null;
+  /** AniList のタグ（英語）・投稿サイトのタグ。古い collector は返さない。 */
+  tags?: string[];
+  /** この放送の行と同じ期の AniList の行。中身はその行の extra に入っているので、画面には出さない。 */
+  twinOf?: string | null;
+}
+
+/** どんな作品か: 作者・公式サイトの紹介文か、Wikipedia の記事の冒頭。 */
+export interface WorkIntro {
+  source: 'author' | 'official' | 'wikipedia';
+  text: string;
+  entryId: string;
+  title?: string | null;
+  url?: string | null;
+}
+
+/** 別の作品になっている外伝・スピンオフなど（この作品から見て何か）。 */
+export interface RelatedWork extends CatalogWorkSummary {
+  relation: 'PARENT' | 'SIDE_STORY' | 'SPIN_OFF' | 'SUMMARY' | 'ALTERNATIVE';
 }
 
 export interface CatalogWorkDetail {
   id: string;
   title: string;
   kinds: CatalogKind[];
+  /** 次の予定（期の開始・次の話・本の発売）。古い collector は次の4つを返さない。 */
+  nextDate?: string | null;
+  nextPrecision?: CatalogPrecision | null;
+  nextLabel?: string | null;
+  intros?: WorkIntro[];
+  related?: RelatedWork[];
   entries: CatalogEntry[];
   candidates: CatalogEntry[];
   /** 原作の媒体の表紙。 */
@@ -185,6 +209,13 @@ export interface SeasonItem {
   studios: string[];
   sourceMaterial: string | null;
   popularity: number | null;
+  /** 公式サイトの紹介文・ジャンル・スタッフ・声優・X（古い collector は返さない）。 */
+  intro?: string | null;
+  genres?: string[];
+  tags?: string[];
+  staff?: [string, string][];
+  cast?: [string, string][];
+  x?: string | null;
   officialSite: string | null;
   streaming: string[];
   videos: SeasonVideo[];

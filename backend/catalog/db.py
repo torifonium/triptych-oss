@@ -35,7 +35,7 @@ def connect(path: Optional[Path | str] = None, *, create: bool = True) -> sqlite
 
 
 # Columns added after the first catalogs were built: CREATE TABLE IF NOT EXISTS leaves an old table as it was.
-_ADDED_COLUMNS = {"cluster_summary": (("origin", "TEXT"), ("novel_cover", "TEXT"), ("manga_cover", "TEXT")), "pv_sites": (("manual_at", "TEXT"),)}
+_ADDED_COLUMNS = {"cluster_summary": (("origin", "TEXT"), ("novel_cover", "TEXT"), ("manga_cover", "TEXT")), "pv_sites": (("manual_at", "TEXT"), ("intro", "TEXT"))}
 
 
 def init_schema(conn: sqlite3.Connection) -> None:

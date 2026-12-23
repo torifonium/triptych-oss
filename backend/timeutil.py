@@ -8,7 +8,7 @@ belongs to Saturday and is written "25:30".
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Literal, Optional
+from typing import Any, Literal, Mapping, Optional
 from zoneinfo import ZoneInfo
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -27,6 +27,17 @@ def broadcast_day(epoch_seconds: int) -> tuple[str, str]:
         day = dt.date()
         hour = dt.hour
     return day.isoformat(), f"{hour:02d}:{dt.minute:02d}"
+
+
+def premieres_after_start(start: Optional[tuple[str, str]], airing: Mapping[str, Any]) -> bool:
+    """Whether an AniList airing (`{"episode", "airingAt"}`) puts episode 1 after the day the show starts.
+
+    The schedule is the wrong one then: the stations' listings agree with the start day, and of the 172 shows of
+    summer and fall 2026 only one was like that once on air (a placeholder at 0:00).
+    """
+    if airing.get("episode") != 1 or not isinstance(airing.get("airingAt"), int) or start is None or start[1] != "day":
+        return False
+    return broadcast_day(airing["airingAt"])[0] > start[0]
 
 
 def jst_date(dt: datetime) -> str:

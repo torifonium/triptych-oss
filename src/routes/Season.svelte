@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowLeft, BellRing, CalendarClock, Check, Clapperboard, ExternalLink, Gift, Play, TriangleAlert } from '@lucide/svelte';
   import { onMount } from 'svelte';
+  import { mainStaff, mainVoices, peopleOf } from '../lib/catalog/about';
   import { BUILD_COMMAND, describeWorkLoadError, fetchCatalogWork, fetchFilms, fetchSeason, type WorkLoadFailure } from '../lib/catalog/api';
   import {
     UNDECIDED,
@@ -14,8 +15,10 @@
     splitVideos,
     seasonEditions,
   } from '../lib/catalog/season';
+  import { genreLabels } from '../lib/catalog/genres';
   import type { SeasonItem, SeasonVideo } from '../lib/catalog/types';
   import { MEDIA_TYPE_LABELS } from '../lib/components/labels';
+  import ClampText from '../lib/components/ClampText.svelte';
   import Cover from '../lib/components/Cover.svelte';
   import FilmTickets from '../lib/components/FilmTickets.svelte';
   import MarkButtons from '../lib/components/MarkButtons.svelte';
@@ -186,6 +189,13 @@
   // 押したボタンが iframe に替わるので、キーボードの位置を iframe に移す（body に落とさない）
   const focusOnMount = (el: HTMLElement) => el.focus();
 
+  /** 「監督 ○○ · シリーズ構成 ○○」と「声優 ○○・○○」（分かっている作品だけ） */
+  function people(item: SeasonItem): string[] {
+    const staff = mainStaff(item.staff ?? []).slice(0, 3).map(([role, names]) => `${role} ${peopleOf(names).join('、')}`);
+    const voices = mainVoices(item.cast ?? []);
+    return [staff.join(' · '), voices.length > 0 ? `声優 ${voices.join('・')}` : ''].filter(Boolean);
+  }
+
   const videoName = (v: SeasonVideo) => v.title ?? (v.kind === 'PV' ? 'PV' : v.kind);
 </script>
 
@@ -290,6 +300,7 @@
             {@const line = broadcastLine(item)}
             {@const reserve = item.format === 'MOVIE' ? null : reserveStatus(item.reserveFrom ?? null, firstOf(item), today, watchItems.get(item.entryId) ?? null)}
             {@const source = sourceMaterialLabel(item.sourceMaterial)}
+            {@const genres = genreLabels(item.genres ?? [], item.tags ?? [], 5)}
             <article class="card">
               <div class="head">
                 <Cover src={item.cover} title={item.title} mediaType="anime" size="s" />
@@ -306,8 +317,9 @@
                     </p>
                   {/if}
                   <p class="text-[11px]" style="color: var(--muted);">
-                    {#if item.studios.length > 0}{item.studios.join('・')}{/if}{#if item.studios.length > 0 && source} · {/if}{#if source}原作 {source}{/if}
+                    {[item.studios.join('・'), source && `原作 ${source}`].filter(Boolean).join(' · ')}
                   </p>
+                  {#if genres.length > 0}<p class="text-[11px]" style="color: var(--muted);">{genres.join('・')}</p>{/if}
                   {#if item.streaming.length > 0}
                     <p class="text-[11px]" style="color: var(--muted);">配信 {item.streaming.join('・')}</p>
                   {/if}
@@ -317,12 +329,22 @@
                         >公式サイト<ExternalLink size={11} aria-hidden="true" /><span class="sr-only">（新しいタブ）</span></a
                       >
                     {/if}
+                    {#if item.x}
+                      <a href={item.x} target="_blank" rel="noopener noreferrer" class="link"
+                        >X<ExternalLink size={11} aria-hidden="true" /><span class="sr-only">（新しいタブ）</span></a
+                      >
+                    {/if}
                     {#if item.clusterId}
                       <a href={`#/catalog/${encodeURIComponent(item.clusterId)}`} class="link">作品の画面</a>
                     {/if}
                   </p>
                 </div>
               </div>
+
+              {#if item.intro}<ClampText text={item.intro} lines={3} />{/if}
+              {#each people(item) as line (line)}
+                <p class="text-[11px]" style="color: var(--muted); overflow-wrap: anywhere;">{line}</p>
+              {/each}
 
               <div class="actions">
                 {#if item.clusterId}
@@ -347,8 +369,8 @@
                 {@render strip(item, vids.current)}
               {/if}
               {#if vids.earlier.length > 0}
-                <details class="earlier">
-                  <summary class="text-[11px]">前の期・別作品の映像 {vids.earlier.length} 本</summary>
+                <details class="fold">
+                  <summary>前の期・別作品の映像 {vids.earlier.length} 本</summary>
                   {@render strip(item, vids.earlier)}
                 </details>
               {/if}
@@ -406,6 +428,7 @@
   }
   .head {
     display: flex;
+    align-items: flex-start; /* 表紙を右の文の高さまで伸ばさない */
     gap: 0.75rem;
     min-width: 0;
   }
@@ -520,16 +543,6 @@
   .thumb:focus-visible {
     outline: 2px solid var(--fg);
     outline-offset: 2px;
-  }
-  .earlier summary {
-    min-height: 32px;
-    display: flex;
-    align-items: center;
-    cursor: pointer;
-    color: var(--muted);
-  }
-  .earlier[open] summary {
-    margin-bottom: 0.4rem;
   }
   @media (prefers-reduced-motion: reduce) {
     .thumb img,

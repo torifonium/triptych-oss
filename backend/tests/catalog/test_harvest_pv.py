@@ -278,3 +278,24 @@ async def test_an_automatic_run_keeps_manual_at(conn):
     await run(conn, Web({"https://a.example/": "<p>soon</p>"}))
     row = site(conn, eid)
     assert (row["status"], row["message"], row["manual_at"]) == ("none", None, "2026-12-01T00:00:00+00:00")
+
+
+# -- the story ------------------------------------------------------------------------------------
+
+STORY = "見本の町に暮らす主人公は、ある日ふしぎな扉を見つける。" * 5
+
+
+async def test_the_story_comes_from_the_top_page_or_its_story_page_and_survives_a_visit_without_one(conn):
+    a, b = add_anime(conn, 1, "https://a.example/"), add_anime(conn, 2, "https://b.example/")
+    web = Web({
+        "https://a.example/": f"<h2>INTRODUCTION</h2><p>{STORY}</p><h2>STAFF</h2><p>監督 見本</p>",
+        "https://b.example/": '<a href="/story/">STORY</a><a href="/news/">NEWS</a>',
+        "https://b.example/story/": f"<h1>STORY</h1><p>{STORY}</p>",
+    })
+    await run(conn, web)
+    assert {r["entry_id"]: r["intro"] for r in conn.execute("SELECT entry_id, intro FROM pv_sites")} == {a: STORY, b: STORY}
+    assert "https://b.example/news/" not in web.urls
+
+    web.pages["https://a.example/"] = "<p>準備中</p>"
+    await run(conn, web)
+    assert conn.execute("SELECT intro FROM pv_sites WHERE entry_id = ?", (a,)).fetchone()[0] == STORY

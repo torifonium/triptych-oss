@@ -89,7 +89,6 @@
   }
   .hero-sub {
     font-size: 0.78rem;
-    color: var(--muted);
     margin: 0;
   }
 

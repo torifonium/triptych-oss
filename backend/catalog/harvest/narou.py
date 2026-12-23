@@ -12,7 +12,7 @@ Facts verified against the live API (2026-10-14):
 - A window past the end of the result set (`st` larger than `allcount`) answers
   `[{"allcount": N}]` with no records.
 - `end`: 0 = completed (or a short story), 1 = still being serialized.
-- `of=` narrows each record to the listed fields (t=title, n=ncode, w=writer,
+- `of=` narrows each record to the listed fields (t=title, n=ncode, w=writer, s=story,
   bg=biggenre, g=genre, k=keyword, gf=general_firstup, gl=general_lastup, e=end,
   ga=general_all_no, gp=global_point, f=fav_novel_cnt).
 - Dates (`general_firstup` / `general_lastup`) are "YYYY-MM-DD HH:MM:SS" in JST,
@@ -53,7 +53,7 @@ MAX_START = 2000  # API maximum for `st`
 GZIP_LEVEL = 5
 RECENT_PAGES = 5  # `build --recent`: st=1, 501, 1001, 1501, 2000 — every window the API allows
 RECENT_PREFIX = "recent:"  # slice keys of a recent run: recent:genre:<code>
-RESPONSE_FIELDS = "t-n-w-bg-g-k-gf-gl-e-ga-gp-f"
+RESPONSE_FIELDS = "t-n-w-s-bg-g-k-gf-gl-e-ga-gp-f"
 MAX_AGE = timedelta(days=14)  # refresh or delete what was fetched within two weeks (API notes)
 
 # Official genre codes (https://dev.syosetu.com/man/api/, "genre").
@@ -132,6 +132,7 @@ def to_entry(raw: dict[str, Any], default_genre: Optional[int] = None) -> Option
     tags = list(dict.fromkeys(keyword.split()))
     first_up = _date_part(raw.get("general_firstup"))
     flags = [flag for flag in PUBLICATION_FLAGS if flag in keyword]
+    story = str(raw.get("story") or "").strip()
     return db.Entry(
         source=SOURCE,
         external_id=ncode,
@@ -152,6 +153,7 @@ def to_entry(raw: dict[str, Any], default_genre: Optional[int] = None) -> Option
             "favCount": _to_int(raw.get("fav_novel_cnt")),
             "lastUpdate": _date_part(raw.get("general_lastup")),
             "flags": flags,
+            **({"story": story} if story else {}),
         },
     )
 
