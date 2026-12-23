@@ -74,7 +74,7 @@ collector を起動する。止めるまでターミナルを占有する。
 npm run api
 ```
 
-ブラウザで http://localhost:8000 を開く。
+ブラウザで http://triptych.localhost:18000 を開く。Chrome なら、Dock から開けるアプリとして入れられる（[docs/app.md](docs/app.md)）。
 
 カタログはこの時点では空なので、別のターミナルで作る（初回は目安で1〜2時間。途中で止めても同じコマンドで続きから進む）。
 
@@ -112,6 +112,7 @@ npm run api
 | [docs/setup.md](docs/setup.md) | 詳しい起動手順、環境変数、ポート、更新のしかた |
 | [docs/catalog.md](docs/catalog.md) | カタログの作り方、差分の更新、週1の自動更新 |
 | [docs/always-on.md](docs/always-on.md) | Mac にログインしている間ずっと動かす（launchd） |
+| [docs/app.md](docs/app.md) | Mac でアプリとして使う（PWA のインストール）、アドレスの決め方、前のアドレスからの移し方 |
 | [docs/phone.md](docs/phone.md) | スマホから見る |
 | [docs/data-sources.md](docs/data-sources.md) | 各データ元の規約と、このアプリが守っていること・各自が守ること |
 | [docs/backup.md](docs/backup.md) | データの書き出しと読み込み |

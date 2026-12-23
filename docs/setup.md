@@ -49,21 +49,21 @@ npm install
 npm run build
 ```
 
-collector を起動する。`127.0.0.1:8000` で待ち、止めるまでターミナルを占有する（止めるのは Ctrl+C）。
+collector を起動する。`127.0.0.1:18000` で待ち、止めるまでターミナルを占有する（止めるのは Ctrl+C）。
 
 ```bash
 npm run api
 ```
 
-ブラウザで http://localhost:8000 を開く。
+ブラウザで http://triptych.localhost:18000 を開く。Mac の Chrome でアプリとして入れる手順と、このアドレスの決め方は [app.md](app.md)。
 
 - collector は起動した時に `dist/` があれば画面を出す。`dist/` を作る前に起動していたら、collector を起動し直す
 - `dist/` がすでにある時は、`npm run build` し直すだけで新しい画面が出る（collector の起動し直しは要らない）。開いている画面は、次に読み込んだ時かタブに戻った時に新しい版へ入れ替わる
-- 開くアドレスごとにデータは別になる。`http://localhost:8000` と `http://127.0.0.1:8000` も別のデータを持つので、いつも同じアドレスで開く
+- 開くアドレスごとにデータは別になる。`http://triptych.localhost:18000` と `http://localhost:18000` も別のデータを持つので、いつも同じアドレスで開く
 
 ## 画面を直しながら動かす（開発）
 
-画面の開発用サーバー（Vite）と collector を別々に起動する。Vite は `/api` へのリクエストを `http://127.0.0.1:8000` の collector へ転送する（`vite.config.ts`）。
+画面の開発用サーバー（Vite）と collector を別々に起動する。Vite は `/api` へのリクエストを `http://127.0.0.1:18000` の collector へ転送する（`vite.config.ts`）。
 
 ターミナル1:
 
@@ -81,10 +81,10 @@ npm run dev
 
 ## 待ち受けるアドレスを変えて起動する
 
-`npm run api` はアドレスとポートが `127.0.0.1:8000` に決まっている。環境変数で変えたい時は、collector をモジュールとして起動する（既定は `127.0.0.1:8787`）。
+`npm run api` はアドレスとポートが `127.0.0.1:18000` に決まっている。環境変数で変えたい時は、collector をモジュールとして起動する（既定は `127.0.0.1:8787`）。
 
 ```bash
-TRIPTYCH_PORT=8000 .venv/bin/python -m backend.app
+TRIPTYCH_PORT=18000 .venv/bin/python -m backend.app
 ```
 
 `127.0.0.1` の外（LAN など）から届くようにする時は、必ず `TRIPTYCH_TOKEN` も付ける（[phone.md](phone.md)）。
@@ -95,7 +95,7 @@ TRIPTYCH_PORT=8000 .venv/bin/python -m backend.app
 |---|---|---|
 | `TRIPTYCH_TOKEN` | 無し | 付けると、`/api/` で始まるリクエストは `Authorization: Bearer <値>` が一致しない限り 401 になる。画面そのもの（`/`）はトークン無しで開ける。画面の側は、設定（SETTINGS）の「collector 接続」の「Bearer トークン」に同じ値を入れる |
 | `TRIPTYCH_HOST` | `127.0.0.1` | 待ち受けるアドレス。`python -m backend.app` と `scripts/launchd.sh install` で効く（`npm run api` では効かない） |
-| `TRIPTYCH_PORT` | `8787`（`python -m backend.app`）／`8000`（`scripts/launchd.sh`） | 待ち受けるポート。`python -m backend.app` と `scripts/launchd.sh install` で効く |
+| `TRIPTYCH_PORT` | `8787`（`python -m backend.app`）／`18000`（`scripts/launchd.sh`） | 待ち受けるポート。`python -m backend.app` と `scripts/launchd.sh install` で効く |
 | `TRIPTYCH_CATALOG_DB` | `backend/catalog.db` | カタログの SQLite ファイルの場所。collector とカタログを作るコマンドの両方に同じ値を渡す |
 | `TRIPTYCH_ANILIST` | 無し | `0` で AniList を使う部分を切る。公開版には AniList の部品が無いので、付けなくても切れている（[anilist.md](anilist.md)） |
 | `TRIPTYCH_SYOBOI` | 無し | `0` でしょぼいカレンダーを使う部分を切る。公開版には部品が無いので、付けなくても切れている（[syoboi.md](syoboi.md)） |
@@ -105,7 +105,7 @@ TRIPTYCH_PORT=8000 .venv/bin/python -m backend.app
 collector が今どの働きを使えるかは `GET /api/health` の `features` に出る（公開版では `"anilist": false` と `"syoboi": false`）。同じ応答の `errors` には、データ元ごとの直近のエラーが出る。
 
 ```bash
-curl http://127.0.0.1:8000/api/health
+curl http://127.0.0.1:18000/api/health
 ```
 
 `TRIPTYCH_TOKEN` を付けて起動した時は、`/api/health` にもトークンが要る（`curl -H 'Authorization: Bearer <トークン>' …`）。
@@ -114,10 +114,10 @@ curl http://127.0.0.1:8000/api/health
 
 | 起動のしかた | 待ち受け | 変え方 |
 |---|---|---|
-| `npm run api` | `127.0.0.1:8000` | `package.json` の `api` を書き換えるか、`python -m backend.app` を使う |
+| `npm run api` | `127.0.0.1:18000` | `package.json` の `api` を書き換えるか、`python -m backend.app` を使う |
 | `.venv/bin/python -m backend.app` | `127.0.0.1:8787` | `TRIPTYCH_HOST`・`TRIPTYCH_PORT` |
-| `scripts/launchd.sh install`（常駐） | `127.0.0.1:8000` | install の時の `TRIPTYCH_HOST`・`TRIPTYCH_PORT` |
-| `npm run dev`（画面の開発用） | `localhost:5173` | `/api` は `127.0.0.1:8000` へ転送する |
+| `scripts/launchd.sh install`（常駐） | `127.0.0.1:18000` | install の時の `TRIPTYCH_HOST`・`TRIPTYCH_PORT` |
+| `npm run dev`（画面の開発用） | `localhost:5173` | `/api` は `127.0.0.1:18000` へ転送する |
 
 同じポートで2つ起動すると、後から起動した方が失敗する。常駐させている時は `npm run api` を使わない。
 
@@ -134,6 +134,11 @@ curl http://127.0.0.1:8000/api/health
 自分の作品・版・印・予定は、どれにも入らない。ブラウザの中にだけある（[backup.md](backup.md)）。
 
 ## 更新のしかた
+
+既定のポートは 8000 から 18000 に変わった。8000 で使っていた人は、更新のあとに `npm run api` か `scripts/launchd.sh install` で起動すると、新しいアドレスが空の状態で開く。データは前のアドレスに残っているので、次のどちらかにする。
+
+- 新しいアドレスへ移す：[app.md](app.md) の「前のアドレスから移す」
+- 8000 のまま使う：常駐は `TRIPTYCH_PORT=8000 scripts/launchd.sh install`、常駐させないなら `TRIPTYCH_PORT=8000 .venv/bin/python -m backend.app`
 
 新しい版を取ってくる。
 

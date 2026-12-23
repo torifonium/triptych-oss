@@ -35,7 +35,7 @@ TRIPTYCH_HOST=0.0.0.0 TRIPTYCH_TOKEN='<1で作ったトークン>' scripts/launc
 常駐させないなら、collector をモジュールとして起動する。止めるまでターミナルを占有し、Mac を再起動したら自分で起動し直す。週1のカタログの更新も走らないので、設定画面の「差分更新を実行」を自分で押す（[catalog.md](catalog.md)）。常駐させている時は、同じポートを使うので先に `scripts/launchd.sh uninstall` で外す。
 
 ```bash
-TRIPTYCH_HOST=0.0.0.0 TRIPTYCH_PORT=8000 TRIPTYCH_TOKEN='<1で作ったトークン>' .venv/bin/python -m backend.app
+TRIPTYCH_HOST=0.0.0.0 TRIPTYCH_PORT=18000 TRIPTYCH_TOKEN='<1で作ったトークン>' .venv/bin/python -m backend.app
 ```
 
 - macOS のファイアウォールを有効にしていると、Python への接続を受け入れるか聞かれることがある
@@ -43,13 +43,13 @@ TRIPTYCH_HOST=0.0.0.0 TRIPTYCH_PORT=8000 TRIPTYCH_TOKEN='<1で作ったトーク
 
 ### 3. スマホで開く（Android の Chrome の例）
 
-1. Chrome で `http://<Mac のアドレス>:8000` を開く
+1. Chrome で `http://<Mac のアドレス>:18000` を開く
 2. 下のタブの SETTINGS を開き、「collector 接続」の「Bearer トークン」に1で作ったトークンを入れて「保存」を押す。「接続先 URL」は空欄のままにする（空欄なら、開いているアドレスの collector につなぐ）
 3. Chrome のメニュー（右上の︙）から「ホーム画面に追加」を選ぶ。https で開いている時は「アプリをインストール」も出る
 
 ## http で開いた時にできないこと
 
-ブラウザは、`localhost` 以外の http のアドレスを安全な接続とみなさない。`http://<Mac のアドレス>:8000` で開いた時は次のことができない。
+ブラウザは、`localhost` 以外の http のアドレスを安全な接続とみなさない。`http://<Mac のアドレス>:18000` で開いた時は次のことができない。
 
 - Service Worker（画面をブラウザに保存しておく仕組み）が働かない。Mac が眠っている時や collector が止まっている時は、画面そのものが開けない
 - アプリとしてのインストールができない。「ホーム画面に追加」で置かれるのは、Chrome のタブで開くショートカット
@@ -60,7 +60,7 @@ TRIPTYCH_HOST=0.0.0.0 TRIPTYCH_PORT=8000 TRIPTYCH_TOKEN='<1で作ったトーク
 
 https で開ければ、上の制限は無くなる。triptych 自体は https を出さないので、https を受けて collector に渡す仕組みを手前に置く。
 
-一つの手は Tailscale の Serve（tailnet の中だけに、Mac の中のサーバーを https で出す機能。インターネットに出す Funnel とは別）。Serve で `http://127.0.0.1:8000` を出せば、常駐させた collector をそのまま使える。設定は Tailscale の説明書に従う（このリポジトリには、その設定も手順の確認も入っていない）。
+一つの手は Tailscale の Serve（tailnet の中だけに、Mac の中のサーバーを https で出す機能。インターネットに出す Funnel とは別）。Serve で `http://127.0.0.1:18000` を出せば、常駐させた collector をそのまま使える。設定は Tailscale の説明書に従う（このリポジトリには、その設定も手順の確認も入っていない）。
 
 - 常駐の collector をトークン無しで `127.0.0.1` に置いたまま Serve で出すと、tailnet の中の機器なら開ける。tailnet に入れる機器を自分のものだけにしておくか、`install` の時に `TRIPTYCH_TOKEN` を付ける
 - アドレスは Serve が出す https のアドレスになる。データは開くアドレスごとに別なので、http で使っていたデータは書き出して、https のアドレスで読み込む

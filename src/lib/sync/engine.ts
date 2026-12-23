@@ -331,7 +331,7 @@ function planTasks(
 // anime: AniList
 // ---------------------------------------------------------------------------
 
-/** 次話は AniList 1件ごとにローリング1件。毎週出るので新着にしない。 */
+/** 次話と今シーズンの放送済みの回（AniList 1件ごと）。毎週出るので新着にしない。 */
 async function syncAnimeMedia(edition: Edition, ref: SourceRef, ctx: SyncContext): Promise<void> {
   const dto = await apiGet<MediaDetailDTO>(
     `/api/anilist/media/${encodeURIComponent(ref.externalId)}`,
@@ -339,10 +339,10 @@ async function syncAnimeMedia(edition: Edition, ref: SourceRef, ctx: SyncContext
   );
   if (dto.status) ctx.airing.set(airingKey(edition.id, ref.externalId), dto.status);
 
-  let nextEpisode: ReleaseDTO | undefined;
+  const episodes: ReleaseDTO[] = [];
   for (const release of dto.releases) {
     if (release.kind === 'episode') {
-      nextEpisode ??= release;
+      episodes.push(release);
       continue;
     }
     await skipInvalidDate(() =>
@@ -350,7 +350,7 @@ async function syncAnimeMedia(edition: Edition, ref: SourceRef, ctx: SyncContext
     );
   }
 
-  await rollNextEpisode(edition, ref, nextEpisode, ctx);
+  await rollEpisodes(edition, ref, episodes, ctx);
 
   // 表紙は先頭の AniList id のものだけを使う（id が複数ある Edition で、同期のたびに入れ替わらないように）。
   if (edition.sourceRefs.find((r) => r.source === 'anilist')?.externalId === ref.externalId) {
@@ -382,23 +382,26 @@ async function syncCover(editionId: string, cover: string | null | undefined, ct
   });
 }
 
-async function rollNextEpisode(
+async function rollEpisodes(
   edition: Edition,
   ref: SourceRef,
-  next: ReleaseDTO | undefined,
+  episodes: readonly ReleaseDTO[],
   ctx: SyncContext,
 ): Promise<void> {
   const { database } = ctx;
-  const nextId = next ? (next.externalId ?? `${ref.externalId}:${next.label}`) : undefined;
+  const byId = new Map(episodes.map((e) => [e.externalId ?? `${ref.externalId}:${e.label}`, e]));
   const anilistIds = new Set(
     edition.sourceRefs.filter((r) => r.source === 'anilist').map((r) => r.externalId),
   );
+  const today = todayJst(ctx.now());
 
   const rows = (await listReleasesByEdition(edition.id, database)).filter(
     (r) => r.kind === 'episode' && r.origin !== 'manual',
   );
   for (const row of rows) {
-    if (nextId !== undefined && row.externalId === nextId) continue;
+    if (row.externalId !== undefined && byId.has(row.externalId)) continue;
+    // 放送済みの回は AniList の今シーズンの枠から外れても残す（カレンダーの過去の週に出す）。旧エンジンの行（externalId なし）は消す
+    if (row.externalId !== undefined && isPastRelease(row, today)) continue;
     // 同じ Edition に紐づく別の AniList の次話は残す。
     const owner = row.externalId ? episodeOwner(row.externalId) : undefined;
     if (owner === undefined || owner === ref.externalId || !anilistIds.has(owner)) {
@@ -406,18 +409,19 @@ async function rollNextEpisode(
     }
   }
 
-  if (!next || nextId === undefined) return;
-  const existed = rows.some((r) => r.externalId === nextId);
-  await skipInvalidDate(async () => {
-    const release = await mergeRelease(
-      { ...toMergeInput(edition.id, next, 'anilist'), externalId: nextId },
-      database,
-      { now: ctx.now() },
-    );
-    if (!existed && release.origin !== 'manual' && !release.seenAt) {
-      await updateRelease(release.id, { seenAt: ctx.now().toISOString() }, database);
-    }
-  });
+  for (const [externalId, episode] of byId) {
+    const existed = rows.some((r) => r.externalId === externalId);
+    await skipInvalidDate(async () => {
+      const release = await mergeRelease(
+        { ...toMergeInput(edition.id, episode, 'anilist'), externalId },
+        database,
+        { now: ctx.now() },
+      );
+      if (!existed && release.origin !== 'manual' && !release.seenAt) {
+        await updateRelease(release.id, { seenAt: ctx.now().toISOString() }, database);
+      }
+    });
+  }
 }
 
 function episodeOwner(externalId: string): string | undefined {

@@ -1,6 +1,6 @@
 # Mac で常駐させる
 
-`scripts/launchd.sh` は、collector を macOS の launchd（ログイン中のプログラムを起動・見張りする仕組み）に LaunchAgent として登録する。Mac にログインしている間、collector が http://localhost:8000 でいつも動き、落ちても launchd が起こし直す（間は10秒空ける）。あわせて、カタログの差分の更新を毎週月曜 5:30（Mac の時刻）に走らせる（[catalog.md](catalog.md)）。
+`scripts/launchd.sh` は、collector を macOS の launchd（ログイン中のプログラムを起動・見張りする仕組み）に LaunchAgent として登録する。Mac にログインしている間、collector が 18000 番のポートでいつも動き、落ちても launchd が起こし直す（間は10秒空ける）。あわせて、カタログの差分の更新を毎週月曜 5:30（Mac の時刻）に走らせる（[catalog.md](catalog.md)）。開くのは http://triptych.localhost:18000。アプリとして入れる手順は [app.md](app.md)。
 
 ## はじめに要るもの
 
@@ -26,13 +26,13 @@ scripts/launchd.sh install
 | 名前 | 既定 | 効き目 |
 |---|---|---|
 | `TRIPTYCH_HOST` | `127.0.0.1` | 待ち受けるアドレス。`127.0.0.1` と `localhost` のほかにする時は、`TRIPTYCH_TOKEN` が無いと `install` が止まる |
-| `TRIPTYCH_PORT` | `8000` | 待ち受けるポート |
+| `TRIPTYCH_PORT` | `18000` | 待ち受けるポート |
 | `TRIPTYCH_TOKEN` | 無し | Bearer トークン（[phone.md](phone.md)）。週1の更新も、このトークンを付けて呼ぶ |
 | `TRIPTYCH_CATALOG_DB` | `backend/catalog.db` | カタログの SQLite ファイル（[catalog.md](catalog.md)） |
 | `TRIPTYCH_ANILIST`・`TRIPTYCH_SYOBOI` | 無し | `0` でその部品を切る。部品を自分で足した時だけ意味がある（[anilist.md](anilist.md)、[syoboi.md](syoboi.md)） |
 
 ```bash
-TRIPTYCH_PORT=8001 scripts/launchd.sh install
+TRIPTYCH_PORT=18001 scripts/launchd.sh install
 ```
 
 - トークンが plist に入るので、2つの plist は自分だけが読める権限（600）で作る

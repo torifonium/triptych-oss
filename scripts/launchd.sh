@@ -14,7 +14,7 @@ scripts/launchd.sh uninstall     全部止めて plist を消す
 
 install の時に付けた次の環境変数を collector に渡す（入れ直す時も同じものを付ける。付けなければ渡さない）:
   TRIPTYCH_HOST        待ち受けるアドレス（既定 127.0.0.1）。127.0.0.1 の外で待たせる時は TRIPTYCH_TOKEN が要る
-  TRIPTYCH_PORT        ポート（既定 8000）
+  TRIPTYCH_PORT        ポート（既定 18000）
   TRIPTYCH_TOKEN       Bearer トークン（週1と来期の更新もこれを付けて呼ぶ）
   TRIPTYCH_CATALOG_DB  カタログの SQLite ファイル
   TRIPTYCH_ANILIST / TRIPTYCH_SYOBOI  0 でその部品を切る（部品を自分で足した時だけ意味がある）
@@ -27,7 +27,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG_DIR="$HOME/Library/Logs/triptych"
 LOG="$LOG_DIR/collector.log"
 DOMAIN="gui/$(id -u)"
-PORT="${TRIPTYCH_PORT:-8000}"
+PORT="${TRIPTYCH_PORT:-18000}"
 HOST="${TRIPTYCH_HOST:-127.0.0.1}"
 PYTHON="$ROOT/.venv/bin/python"
 # plist の EnvironmentVariables に写す変数（install した時のシェルに値がある分だけ）

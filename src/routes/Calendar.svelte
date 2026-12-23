@@ -495,6 +495,26 @@
         <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
       </button>
     </div>
+    <!-- 設定の「週表示の始まり」と「週の始まり」をここでも選べるように。曜日を選ぶと月の升目の始まりも同じになる -->
+    <div class="week-start" role="group" aria-label="週の始まり">
+      <span class="week-start-label">始まり</span>
+      <button type="button" class="btn btn-chip" aria-pressed={weekViewStart === 'today'} onclick={() => preferences.set('weekViewStart', 'today')}>
+        <span>今日から</span>
+      </button>
+      {#each [{ value: 'sun', label: '日曜から' }, { value: 'mon', label: '月曜から' }] as const as item (item.value)}
+        <button
+          type="button"
+          class="btn btn-chip"
+          aria-pressed={weekViewStart === 'weekStart' && weekStartPref === item.value}
+          onclick={() => {
+            preferences.set('weekStart', item.value);
+            preferences.set('weekViewStart', 'weekStart');
+          }}
+        >
+          <span>{item.label}</span>
+        </button>
+      {/each}
+    </div>
 
     <ol class="week">
       {#each days as date (date)}
@@ -751,6 +771,17 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+  }
+  .week-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.375rem;
+  }
+  .week-start-label {
+    font-size: 0.75rem;
+    color: var(--muted);
   }
   /* 年をまたぐ週（'2026.12.29 – 2027.01.04'）は 320px で収まらないので、ダッシュの後ろで折り返してよい */
   .step-label {

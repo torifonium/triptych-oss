@@ -67,6 +67,13 @@ def today_jst() -> str:
     return datetime.now(JST).date().isoformat()
 
 
+def season_start_epoch(now: Optional[datetime] = None) -> int:
+    """The current broadcast season's first moment (JST 1 Jan / Apr / Jul / Oct 00:00) as epoch seconds, minus one (AniList's `_greater` is strict)."""
+    today = (now or datetime.now(JST)).astimezone(JST)
+    start = datetime(today.year, (today.month - 1) // 3 * 3 + 1, 1, tzinfo=JST)
+    return int(start.timestamp()) - 1
+
+
 SEASONS = ("WINTER", "SPRING", "SUMMER", "FALL")
 
 

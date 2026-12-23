@@ -1044,7 +1044,7 @@
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
-          placeholder="http://127.0.0.1:8000"
+          placeholder="http://127.0.0.1:18000"
           bind:value={apiBase}
           onblur={onApiBaseBlur}
         />
@@ -1178,7 +1178,7 @@
           <span>月曜から</span>
         </button>
       </div>
-      <p class="note">カレンダーの月の升目に使います。</p>
+      <p class="note">カレンダーの月の升目と、週表示を曜日にそろえる時に使います。</p>
 
       {@render sub('週表示の始まり')}
       <div class="choice-group" role="group" aria-label="週表示の始まり">
@@ -1189,7 +1189,7 @@
           <span>{prefs.weekStart === 'mon' ? '月曜から' : '日曜から'}</span>
         </button>
       </div>
-      <p class="note">カレンダーの週表示で、1 週目を今日から始めるか、週の始まりの曜日にそろえるかを選びます。</p>
+      <p class="note">カレンダーの週表示で、1 週目を今日から始めるか、週の始まりの曜日にそろえるかを選びます。カレンダーの週表示の画面からも選べます。</p>
     </section>
 
     <!-- この app について -->
