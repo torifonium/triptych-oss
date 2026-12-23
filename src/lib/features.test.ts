@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   anilistEnabled,
   loadFeatures,
@@ -7,6 +7,7 @@ import {
   subscribeFeatures,
   syoboiEnabled,
   type Features,
+  waitForFeatures,
 } from './features';
 
 beforeEach(() => resetFeaturesForTest());
@@ -60,7 +61,7 @@ describe('features', () => {
       loadFeatures(async () => {
         throw new Error('offline');
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
     expect(anilistEnabled()).toBe(true);
   });
 
@@ -78,5 +79,42 @@ describe('features', () => {
     await loadFeatures(fetcher);
     await loadFeatures(fetcher);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('waitForFeatures（窓が collector より先に開いた時）', () => {
+  beforeEach(() => {
+    resetFeaturesForTest();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetFeaturesForTest();
+  });
+
+  it('最初から読めれば待たずに false', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ features: { anilist: true, syoboi: true } });
+    await expect(waitForFeatures(fetcher)).resolves.toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('つながらない間は聞き直し、つながったら true と本当の値', async () => {
+    const fetcher = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue({ features: { anilist: false, syoboi: true } });
+    const waited = waitForFeatures(fetcher);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await expect(waited).resolves.toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(anilistEnabled()).toBe(false);
+  });
+
+  it('つながらないままなら 1 分であきらめて false', async () => {
+    const waited = waitForFeatures(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await vi.advanceTimersByTimeAsync(62_000);
+    await expect(waited).resolves.toBe(false);
+    expect(anilistEnabled()).toBe(true);
   });
 });

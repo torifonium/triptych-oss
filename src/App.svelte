@@ -23,7 +23,8 @@
   import { beginSync, completeSync, failSync, restoreSync, syncStatus } from './lib/sync/status.svelte'
   import { autoSyncPlan, isAutoSyncDue, preferences, startRedirect, type AutoSyncMode } from './lib/preferences'
   import { setTimeNotation } from './lib/dates'
-  import { loadFeatures } from './lib/features'
+  import { waitForFeatures } from './lib/features'
+  import { loadWatchState } from './lib/watch/state.svelte'
   import { db, type Edition, type Release } from './lib/db/schema'
   import { listEditions, listReleases } from './lib/db/store'
   import { fillWorksFromCatalog } from './lib/catalog/origin-backfill'
@@ -59,10 +60,10 @@
 
     // 同期（時間がかかる）を待たずに走らせる。Work の origin と、表紙の無い文庫・漫画にだけ書く（同期はアニメの表紙だけ。表紙は空の時だけトランザクションで入れる）
     void backfillOrigins()
-    // 自動同期の前に collector の機能（AniList の有無）を知る。失敗しても有効のまま進む
-    await loadFeatures()
+    await restoreLastSync()
+    // 自動同期の前に collector の機能（AniList の有無）を知る。まだ起動中なら待ち、つながったら「やること」も読み直す。つながらなくても有効のまま進む
+    if (await waitForFeatures()) void loadWatchState()
     if (autoSyncPlan(preferences.get('autoSync')).onLaunch) await autoSync()
-    else await restoreLastSync()
   })
 
   // 原作の媒体と、表紙の無い文庫・漫画を原作側の表紙で埋める（アニメの絵を代わりにしない）。開いている画面には次に開いた時から効く
@@ -99,7 +100,7 @@
     }
   }
 
-  /** 手動のみの時: 同期はせず、前回の同期の時刻とエラーだけを出す。 */
+  /** 前回の同期の時刻とエラーを出す（つながるのを待つ間と、手動のみの時）。 */
   async function restoreLastSync() {
     try {
       const value = (await db.meta.get('sync'))?.value as { lastSyncAt?: string; lastSyncErrors?: SyncErrors } | undefined
