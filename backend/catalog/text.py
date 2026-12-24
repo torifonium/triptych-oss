@@ -65,9 +65,11 @@ def tidy_title(value: str) -> str:
     return _SPACES.sub(" ", text).strip()
 
 
-# Web 小説の題名の前後に作者が付けるお知らせ（「【アニメ化決定！】」「（書籍1巻発売中）」）。「不遇職【鑑定士】」の【】は題名
+# Web 小説の題名の前後に作者が付けるお知らせ（「【アニメ化決定！】」「（書籍1巻発売中）」「【第二部開始】」）。「不遇職【鑑定士】」の【】は題名
 _NEWS = re.compile(
-    r"[【《\[(（][^【】《》\[\]()（）]*(?:書籍|コミカライズ|コミック|アニメ化|漫画化|連載|完結|web版|改稿|重版|発売|旧題|受賞|更新|[0-9０-９]巻)[^【】《》\[\]()（）]*[】》\])）]",
+    r"[【《\[(（][^【】《》\[\]()（）]*(?:書籍|コミカライズ|コミック|アニメ化|漫画化|連載|完結|web版|改稿|重版|発売|旧題|受賞|更新|[0-9０-９]巻"
+    r"|アニメ[^【】《》\[\]()（）]*放送|[0-9０-９一二三四五六七八九十]+(?:期|クール)|第[\s　]*[0-9０-９一二三四五六七八九十]+[\s　]*[部章](?![員隊活屋]))"
+    r"[^【】《》\[\]()（）]*[】》\])）]",
     re.IGNORECASE,
 )
 _FORM_PREFIX = re.compile(r"^小説[\s　]+")
@@ -78,6 +80,8 @@ def series_name(value: str) -> str:
     text = strip_season(_NEWS.sub("", value or "").strip() or value)
     for pattern in (_ANIMATION_SUFFIX, _PART_SUFFIX, _FORM_PREFIX):
         text = pattern.sub("", text).strip() or text
+    if text != value:  # a cut inside brackets leaves the opening one behind ("［第八部］最後の夜" -> "［")
+        text = text.rstrip("【《[［(（〈<「『 　") or value
     return tidy_title(text)
 
 

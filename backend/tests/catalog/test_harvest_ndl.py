@@ -716,6 +716,23 @@ async def test_a_failed_prefix_fails_the_slice_but_keeps_the_other_prefixes(conn
     assert len(stored) == 590  # the month's first 500 and the other nine prefixes made it
 
 
+async def test_a_prefix_refused_in_a_busy_spell_is_asked_once_more_after_the_others(conn, client, clock, server):
+    server.books = [Book(make_isbn(f"9784{n % 10}", n), f"本 {n:04d}", month="2026-09") for n in range(600)]
+    busy = {"left": ndl.RETRIES + 1}  # one whole round of retries is refused
+
+    def refuse(params):
+        if busy["left"] and params.get("isbn") == "97843":
+            busy["left"] -= 1
+            return too_many_requests()
+
+    server.intercept = refuse
+
+    result = await ndl.harvest(conn, client, clock=clock, log=quiet)
+
+    assert (result.slices_error, result.fetched) == (0, 600)
+    assert [p.get("isbn") for p in server.slice_requests("913.6", "2026-09")][-2:] == ["97849", "97843"]
+
+
 # -- harvest: duplicates and dates -------------------------------------------------------------------------------------
 
 

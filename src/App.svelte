@@ -23,7 +23,7 @@
   import { beginSync, completeSync, failSync, restoreSync, syncStatus } from './lib/sync/status.svelte'
   import { autoSyncPlan, isAutoSyncDue, preferences, startRedirect, type AutoSyncMode } from './lib/preferences'
   import { setTimeNotation } from './lib/dates'
-  import { waitForFeatures } from './lib/features'
+  import { subscribeFeatures, waitForFeatures } from './lib/features'
   import { loadWatchState } from './lib/watch/state.svelte'
   import { db, type Edition, type Release } from './lib/db/schema'
   import { listEditions, listReleases } from './lib/db/store'
@@ -36,6 +36,10 @@
 
   // ハッシュの無い起動（ホーム画面のアイコンなど）だけ、設定の「起動時に開く画面」へ
   initRouter(startRedirect(window.location.hash, preferences.get('startScreen')))
+
+  // ベルに入るのは「絶対見る」の知らせだけ。AniList を使わない公開版には付けられる作品が無いので出さない
+  let anilist = $state(true)
+  $effect(() => subscribeFeatures((f) => (anilist = f.anilist)))
 
   const A2HS_DISMISSED_KEY = 'triptych:a2hs-dismissed'
   let showA2HSBanner = $state(false)
@@ -217,7 +221,7 @@
             <OnAirLamp label={`ON AIR ${onAir}`} />
           </a>
         {/if}
-        <WatchBell />
+        {#if anilist}<WatchBell />{/if}
       </div>
     </div>
   </header>

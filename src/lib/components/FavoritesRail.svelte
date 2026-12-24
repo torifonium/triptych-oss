@@ -3,6 +3,7 @@
   import { liveQuery } from 'dexie';
   import type { Edition, Release, Work } from '../db/schema';
   import { listEditions, listReleases, listWorks } from '../db/store';
+  import { subscribeFeatures } from '../features';
   import { favorites } from '../watch/favorites';
   import { watchState } from '../watch/state.svelte';
   import Cover from './Cover.svelte';
@@ -22,13 +23,15 @@
     return () => sub.unsubscribe();
   });
 
+  let anilist = $state(true);
+  $effect(() => subscribeFeatures((f) => (anilist = f.anilist)));
   const rows = $derived(favorites(watchState.items, ...library, broadcastDayJst(now)));
 </script>
 
 <aside class="rail" aria-labelledby="favorites-head">
   <div class="shou"><h2 id="favorites-head">お気に入り</h2><span class="no mono">{rows.length}</span></div>
   {#if rows.length === 0}
-    <p class="empty">来期のアニメで「絶対見る」を押すか、作品に「見ている」を付けると、次の予定まであと何日かがここに出ます</p>
+    <p class="empty">{anilist ? '来期のアニメで「絶対見る」を押すか、' : ''}作品に「見ている」「読んでいる」を付けると、次の予定まであと何日かがここに出ます</p>
   {:else}
     <ul>
       {#each rows as row (row.id)}

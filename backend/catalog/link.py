@@ -1212,6 +1212,7 @@ def _summary_row(
     adapted: set[int],
     keys: _Keys,
     twins: set[int],
+    anilist_ranks: bool,
 ) -> tuple[Any, ...]:
     anilist = [r for r in members if r.source == "anilist"]
     leads = _Leads(anilist, adapted, keys)
@@ -1230,7 +1231,8 @@ def _summary_row(
     )
     upcoming = _next_event(members, today, status_of, title, keys, twins)
 
-    popularity = max((r.pop for r in anilist), default=0)
+    # shortcut: なろう and カクヨム count points differently, so なろう leads the public copy's list; rank per source if that matters
+    popularity = max((r.pop for r in (anilist if anilist_ranks else members)), default=0)
 
     return (
         cluster_id,
@@ -1338,6 +1340,8 @@ def run_link(conn: sqlite3.Connection, *, today: date) -> dict[str, Any]:
         if method in (METHOD_TITLE_YEAR, METHOD_TITLE_DATE) and rows[b].start is not None and rows[b].precision != "year"
     }
 
+    # a catalog without AniList (the public copy) has only the web novels' own points to rank by
+    anilist_ranks = any(row.source == "anilist" for row in rows)
     cluster_rows: list[tuple[str, str]] = []
     summary_rows: list[tuple[Any, ...]] = []
     cluster_of: dict[int, str] = {}
@@ -1348,7 +1352,7 @@ def run_link(conn: sqlite3.Connection, *, today: date) -> dict[str, Any]:
         for row in members:
             cluster_of[row.idx] = cluster_id
             cluster_rows.append((row.id, cluster_id))
-        summary = _summary_row(cluster_id, members, today, status_of, adapted, keys, twins)
+        summary = _summary_row(cluster_id, members, today, status_of, adapted, keys, twins, anilist_ranks)
         summary_rows.append(summary)
         if largest is None or len(members) > largest[0] or (len(members) == largest[0] and cluster_id < largest[1]):
             largest = (len(members), cluster_id, summary[1])

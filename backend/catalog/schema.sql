@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS cluster_summary (
   next_date       TEXT,                       -- nearest upcoming date (anime start / next episode / book) >= today at link time
   next_precision  TEXT,
   next_label      TEXT,
-  popularity      INTEGER NOT NULL DEFAULT 0, -- max AniList popularity in the cluster (others scaled to 0)
+  popularity      INTEGER NOT NULL DEFAULT 0, -- max AniList popularity in the cluster (others scaled to 0); no AniList row in the whole catalog: the web novels' own points
   cover           TEXT,                       -- the original medium's cover (novel / manga / the first anime season)
   origin          TEXT,                       -- the original medium: novel / manga / anime (NULL when unknown)
   novel_cover     TEXT,                       -- the original novel's cover (AniList NOVEL), for the work's novel books

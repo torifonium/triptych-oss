@@ -204,6 +204,20 @@ def test_a_source_that_raises_does_not_stop_the_others(harvesters, catalog, caps
     assert "! RuntimeError: boom" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("argv, told", [
+    (["build"], True),
+    (["build", "--fresh"], True),
+    (["build", "--recent"], False),  # asks for its whole range again next time anyway
+])
+def test_a_full_build_that_missed_something_ends_by_saying_how_to_fetch_it(harvesters, catalog, capsys, argv, told):
+    cli.main(argv)
+    assert "run `python -m backend.catalog build` again" not in capsys.readouterr().out
+
+    harvesters.fail = {"ndl"}
+    cli.main(argv)
+    assert ("run `python -m backend.catalog build` again" in capsys.readouterr().out.splitlines()[-1]) is told
+
+
 def test_unknown_source_is_rejected(harvesters, catalog):
     with pytest.raises(SystemExit) as stop:
         cli.main(["build", "--recent", "--source", "ndl,nope"])

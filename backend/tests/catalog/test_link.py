@@ -427,6 +427,20 @@ def test_unlinked_books_group_by_series_kind_and_line(tmp_path):
     assert s["popularity"] == 0 and s["cover"] is None and s["anime_status"] is None
 
 
+def test_the_web_novels_points_rank_the_works_only_while_there_is_no_anilist_row(tmp_path):
+    conn = _open(tmp_path, [
+        _entry("narou", "n1", "web-novel", "湖畔の宿の料理番", popularity=900),
+        _entry("kakuyomu", "7", "web-novel", "灯台守の航海日誌", popularity=40),
+        _book("1", "辺境の薬師 1", "辺境の薬師", "novel", "2026-03-10"),
+    ])
+    run_link(conn, today=TODAY)
+    assert [_summary(conn, c)["popularity"] for c in ("narou:n1", "kakuyomu:7", "ndl:1")] == [900, 40, 0]
+
+    db.upsert_entries(conn, [_anilist(1, "anime", "星の待合室", popularity=5)])  # another scale: the points stay out
+    run_link(conn, today=TODAY)
+    assert [_summary(conn, c)["popularity"] for c in ("narou:n1", "kakuyomu:7", "anilist:1")] == [0, 0, 5]
+
+
 def _jpro_book(external_id, title, series, hint, start_date, *, line="") -> db.Entry:
     """A row of the JPRO harvester: not catalogued yet, the label named JPRO's way."""
     extra = {"series": series, "kindHint": hint, "line": line, "isbn": f"978{external_id:0>10}", "via": "jpro"}
@@ -1527,6 +1541,16 @@ def test_shared_head(title, others, name):
     ("小説　進撃 LOST", "進撃 LOST"),
     ("ペルソナ the Animation", "ペルソナ"),
     ("文芸部の第七王子", "文芸部の第七王子"),
+    # a season or a part inside brackets is news too: the whole bracket goes, the name behind it stays
+    ("【アニメ２期放送中！】影の番人になりたくて！", "影の番人になりたくて！"),
+    ("【第二部開始】後宮の写字生", "後宮の写字生"),
+    ("迷宮の街で自由に生きていく【第一章終了】", "迷宮の街で自由に生きていく"),
+    ("【アニメ2026年7月放送！】灯台守の航海日誌", "灯台守の航海日誌"),
+    ("王都【第3部隊】の料理番", "王都【第3部隊】の料理番"),
+    ("灯台守の日誌［第八部］最後の夜", "灯台守の日誌"),  # no bracket stays open behind the cut
+    ("谷のなかまたち(シーズン2)", "谷のなかまたち"),
+    ("言「」えない「", "言「」えない「"),  # a title of its own may end with one
+    ("【第３章完結（次章執筆中）】写字生の配信", "【第3章完結（次章執筆中）】写字生の配信"),  # nested: the whole title rather than "【"
 ])
 def test_series_name(raw, name):
     assert series_name(raw) == name

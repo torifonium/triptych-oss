@@ -42,11 +42,17 @@
   import FilterChip from '../lib/components/FilterChip.svelte';
   import MonoTime from '../lib/components/MonoTime.svelte';
   import { listEditions, listWorks } from '../lib/db/store';
+  import { subscribeFeatures } from '../lib/features';
   import { catalogMarkIndex, tagsOfSummary, workTagLabels, type CatalogMarkIndex } from '../lib/marks';
   import { replaceQuery, route } from '../lib/router.svelte';
   import { viewport } from '../lib/viewport.svelte';
 
   const EXPORT_FORMATS: ExportFormat[] = ['csv', 'json'];
+
+  // AniList を使わない公開版のカタログには Web 小説と紙の本しか無いので、アニメ・漫画・小説に絞る操作を出さない
+  let anilist = $state(true);
+  onMount(() => subscribeFeatures((f) => (anilist = f.anilist)));
+  const kinds = $derived(anilist ? KIND_ORDER : KIND_ORDER.filter((k) => k === 'web-novel' || k === 'book'));
 
   // 絞り込みの状態は URL（ハッシュのクエリ）が正。行を開いて戻っても復元される。
   const query = $derived(parseCatalogQuery(route.query));
@@ -296,13 +302,17 @@
       </div>
 
       <div class="presets" role="group" aria-label="よく使う見え方">
-        <button type="button" class="btn btn-chip" aria-pressed={airingOn} onclick={() => applyPreset(AIRING_PRESET, airingOn)}>
-          <Tv size={14} aria-hidden="true" /><span>今期の放送中</span>
-        </button>
+        {#if anilist}
+          <button type="button" class="btn btn-chip" aria-pressed={airingOn} onclick={() => applyPreset(AIRING_PRESET, airingOn)}>
+            <Tv size={14} aria-hidden="true" /><span>今期の放送中</span>
+          </button>
+        {/if}
         <button type="button" class="btn btn-chip" aria-pressed={booksOn} onclick={() => applyPreset(BOOKS_PRESET, booksOn)}>
           <BookOpen size={14} aria-hidden="true" /><span>これから出る本</span>
         </button>
-        <a href="#/season" class="btn btn-chip"><CalendarClock size={14} aria-hidden="true" /><span>来期のアニメ</span></a>
+        {#if anilist}
+          <a href="#/season" class="btn btn-chip"><CalendarClock size={14} aria-hidden="true" /><span>来期のアニメ</span></a>
+        {/if}
       </div>
 
       <div class="toolbar">
@@ -361,7 +371,7 @@
         <div class="flex items-start gap-2">
           <span class="type-label shrink-0 pt-2" style="width: 3.2rem;">種別</span>
           <div class="flex min-w-0 flex-1 flex-wrap gap-1">
-            {#each KIND_ORDER as kind (kind)}
+            {#each kinds as kind (kind)}
               <FilterChip
                 active={query.kind === kind}
                 onclick={() => update({ kind: query.kind === kind ? undefined : kind })}
@@ -369,26 +379,30 @@
                 {KIND_LABELS[kind]}
               </FilterChip>
             {/each}
-            <FilterChip active={hasAnime} onclick={toggleHasAnime}>アニメ化あり</FilterChip>
+            {#if anilist}
+              <FilterChip active={hasAnime} onclick={toggleHasAnime}>アニメ化あり</FilterChip>
+            {/if}
           </div>
         </div>
 
-        <div class="flex items-start gap-2">
-          <span class="type-label shrink-0 pt-2" style="width: 3.2rem;">状態</span>
-          <div class="flex min-w-0 flex-1 flex-wrap gap-1">
-            {#each STATUS_FILTERS as s (s.value)}
-              <FilterChip
-                active={query.status === s.value}
-                onclick={() => update({ status: query.status === s.value ? undefined : s.value })}
-              >
-                {s.label}
-              </FilterChip>
-            {/each}
+        {#if anilist}
+          <div class="flex items-start gap-2">
+            <span class="type-label shrink-0 pt-2" style="width: 3.2rem;">状態</span>
+            <div class="flex min-w-0 flex-1 flex-wrap gap-1">
+              {#each STATUS_FILTERS as s (s.value)}
+                <FilterChip
+                  active={query.status === s.value}
+                  onclick={() => update({ status: query.status === s.value ? undefined : s.value })}
+                >
+                  {s.label}
+                </FilterChip>
+              {/each}
+            </div>
           </div>
-        </div>
+        {/if}
 
         <div class="flex items-start gap-2">
-          <span class="type-label shrink-0 pt-2" style="width: 3.2rem;">年・季</span>
+          <span class="type-label shrink-0 pt-2" style="width: 3.2rem;">{anilist ? '年・季' : '年'}</span>
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
             <input
               class="mono px-1.5 py-1 text-xs"
@@ -401,7 +415,7 @@
               value={yearText}
               oninput={(e) => onYearInput(e.currentTarget.value)}
             />
-            {#each SEASON_FILTERS as s (s.value)}
+            {#each anilist ? SEASON_FILTERS : [] as s (s.value)}
               <FilterChip
                 active={query.season === s.value}
                 onclick={() => update({ season: query.season === s.value ? undefined : s.value })}

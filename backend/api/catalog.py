@@ -1064,7 +1064,7 @@ def _volume_rank(label: str) -> int:
 def _book_events(conn: sqlite3.Connection, first: str, last: str) -> list[CatalogEvent]:
     """Books on sale on a day of the period, of works that have an AniList row (cluster_summary.popularity > 0).
 
-    Without AniList there is no popularity, so every book counts.
+    Without AniList it is only the web novels' points, so every book counts.
 
     A work's books of one day are one event: the smaller volume.
     """

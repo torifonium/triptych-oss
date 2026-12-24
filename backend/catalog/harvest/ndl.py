@@ -39,6 +39,8 @@ Facts verified against the live API (2026-10-14):
   Retry-After ("同時アクセス数の上限" - a concurrency limit, not a quota; it
   cleared within seconds when probed). `runtime.request_with_retry` would wait
   60 s each time, so a 429 without Retry-After is given a 20 s one here.
+  On a busy evening (2026-12-24) the retries still ran out for a prefix in 6 of 23
+  months, so a refused prefix is asked once more at the end of its slice.
 
 Slices (resume units) are `<ndc>:<YYYY-MM>`, one per month from one year ago to
 six months ahead, newest first (an interrupted or `--limit` run keeps the books
@@ -427,6 +429,7 @@ async def _harvest_slice(
     seen: set[str] = set()
     failures: list[str] = []
     pending = [""]  # ISBN prefixes still to ask ("" = the whole slice)
+    put_off: set[str] = set()
     requests = 0
     stopped = False
 
@@ -442,6 +445,10 @@ async def _harvest_slice(
         try:
             total, items = await _fetch(client, params, clock=clock, pacer=pacer, log=log)
         except (NdlError, httpx.HTTPError) as exc:
+            if pending and prefix not in put_off:  # a busy spell passes: once more after the rest of the slice
+                put_off.add(prefix)
+                pending.insert(0, prefix)
+                continue
             failures.append(f"{key} isbn={prefix or '*'}: {type(exc).__name__}: {exc}")
             continue
 

@@ -976,7 +976,7 @@
                 {#if row.harvestedAt}
                   <span class="mono note">{row.harvestedAt}</span>
                 {:else}
-                  <span class="note">未収集</span>
+                  <span class="note">{row.entries === '0' ? '未収集' : '収集の途中'}</span>
                 {/if}
                 {#if row.errorSlices > 0}
                   <span class="error-inline"><span class="dot" aria-hidden="true"></span>失敗 <span class="mono">{row.errorSlices}</span></span>
@@ -1077,32 +1077,36 @@
       </dl>
     </section>
 
-    <!-- 通知 -->
-    <section class="block" aria-labelledby="sec-notify">
-      {@render head(Bell, 'sec-notify', '通知', 'NOTIFY')}
-      <p class="note">「絶対見る」にした作品の、予約できる日・初回の前日・最終話の翌日の 20:00 に、collector のある Mac へ通知します。映画は、特典つきの前売り券の発売と、座席を予約できる時を知らせます。</p>
-      {#if watchSettings && !watchSettings.notifier}
-        <p class="note" role="status">この collector では Mac の通知は使えません。画面上のベルとホームの「やること」には出ます。</p>
-      {:else if watchSettings}
-        {@render toggle('mac-notify', 'Mac の通知', 'オフにすると Mac には出しません（ベルには出ます）', watchSettings.macNotify, onToggleMacNotify)}
-        <div class="choice-group">
-          <button type="button" class="btn" disabled={testing} onclick={onTestNotification}>
-            <span>{testing ? '送っています…' : 'テスト通知'}</span>
-          </button>
-        </div>
-        {#if testResult}
-          <p class="note" role="status" style={testResult.ok ? '' : 'color: var(--fg); font-weight: 600;'}>{testResult.text}</p>
+    {#if anilist}
+      <!-- 通知（「絶対見る」の作品だけ。公開版には付けられる作品が無い） -->
+      <section class="block" aria-labelledby="sec-notify">
+        {@render head(Bell, 'sec-notify', '通知', 'NOTIFY')}
+        <p class="note">「絶対見る」にした作品の、予約できる日・初回の前日・最終話の翌日の 20:00 に、collector のある Mac へ通知します。映画は、特典つきの前売り券の発売と、座席を予約できる時を知らせます。</p>
+        {#if watchSettings && !watchSettings.notifier}
+          <p class="note" role="status">この collector では Mac の通知は使えません。画面上のベルとホームの「やること」には出ます。</p>
+        {:else if watchSettings}
+          {@render toggle('mac-notify', 'Mac の通知', 'オフにすると Mac には出しません（ベルには出ます）', watchSettings.macNotify, onToggleMacNotify)}
+          <div class="choice-group">
+            <button type="button" class="btn" disabled={testing} onclick={onTestNotification}>
+              <span>{testing ? '送っています…' : 'テスト通知'}</span>
+            </button>
+          </div>
+          {#if testResult}
+            <p class="note" role="status" style={testResult.ok ? '' : 'color: var(--fg); font-weight: 600;'}>{testResult.text}</p>
+          {/if}
+          <p class="note">何も出ない時：Mac の「システム設定 → 通知 → スクリプトエディタ」を開き、通知を許可してください。</p>
         {/if}
-        <p class="note">何も出ない時：Mac の「システム設定 → 通知 → スクリプトエディタ」を開き、通知を許可してください。</p>
-      {/if}
-      {#if notifyNote}<p class="note" role="status">{notifyNote}</p>{/if}
-    </section>
+        {#if notifyNote}<p class="note" role="status">{notifyNote}</p>{/if}
+      </section>
+    {/if}
 
     {#if watchSettings}
       <!-- 映画館 -->
       <section class="block" aria-labelledby="sec-theaters">
         {@render head(Clapperboard, 'sec-theaters', '映画館', 'THEATERS')}
-        <TheaterList theaters={watchSettings.theaters} onsave={async (theaters) => void (watchSettings = await saveWatchSettings({ theaters }))} />
+        {#if anilist}
+          <TheaterList theaters={watchSettings.theaters} onsave={async (theaters) => void (watchSettings = await saveWatchSettings({ theaters }))} />
+        {/if}
 
         {@render sub('持っている割引')}
         {#each DISCOUNTS as d (d.id)}

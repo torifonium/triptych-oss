@@ -241,9 +241,12 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             parser.error("--upcoming cannot be combined with --recent or --fresh")
         if args.upcoming and set(sources) - set(UPCOMING_SOURCES):
             parser.error("--upcoming runs only " + ",".join(UPCOMING_SOURCES) + " (the other sources stay weekly)")
-        asyncio.run(_build(sources, args.limit, args.fresh, args.recent, args.upcoming))
+        results = asyncio.run(_build(sources, args.limit, args.fresh, args.recent, args.upcoming))
         if not args.no_link:
             _link()
+        # --recent asks for its whole range every time; a full build is the only one that leaves holes behind
+        if not (args.recent or args.upcoming) and any(r.errors for r in results):
+            _log("some of it could not be fetched (the ! lines): run `python -m backend.catalog build` again, it skips what is done")
     elif args.command == "link":
         _link()
     elif args.command == "import-pv":
