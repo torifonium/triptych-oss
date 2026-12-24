@@ -87,5 +87,56 @@ def test_api_requires_bearer_token_when_configured(monkeypatch):
     assert authenticated.status_code == 200
 
 
+def test_a_token_opens_the_api_to_other_machines(monkeypatch):
+    monkeypatch.setenv("TRIPTYCH_TOKEN", "secret123")
+    phone = TestClient(app_module.app, base_url="http://192.168.1.10:18000", client=("192.168.1.20", 50000))
+
+    assert phone.get("/api/health").status_code == 401
+    assert phone.get("/api/health", headers={"Authorization": "Bearer secret123"}).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["localhost:18000", "triptych.localhost:18000", "127.0.0.1:18000", "[::1]:18000"])
+def test_without_a_token_this_machine_is_served_by_its_own_names(monkeypatch, client, host):
+    monkeypatch.delenv("TRIPTYCH_TOKEN", raising=False)
+    for site in ("none", "same-origin"):
+        assert client.get("/api/health", headers={"Host": host, "Sec-Fetch-Site": site}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Host": "evil.example:18000"},  # a foreign name pointed at 127.0.0.1 (DNS rebinding)
+        {"Host": "localhost.evil.example"},
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Sec-Fetch-Site": "same-site"},  # a page on another port of this machine
+    ],
+)
+def test_without_a_token_other_names_and_other_pages_are_refused(monkeypatch, client, headers):
+    monkeypatch.delenv("TRIPTYCH_TOKEN", raising=False)
+    shown = []
+    monkeypatch.setattr("backend.watch.notifier.send", lambda *text: shown.append(text))
+
+    assert client.get("/api/health", headers=headers).status_code == 403
+    assert client.post("/api/watch/test-notification", headers=headers).status_code == 403
+    assert shown == []
+
+
+def test_without_a_token_other_machines_are_refused(monkeypatch):
+    monkeypatch.delenv("TRIPTYCH_TOKEN", raising=False)
+    phone = TestClient(app_module.app, client=("192.168.1.20", 50000))
+
+    assert phone.get("/api/health").status_code == 403
+    assert "TRIPTYCH_TOKEN" in phone.get("/api/health").json()["detail"]
+
+
+def test_no_page_may_frame_the_app(client):
+    assert client.get("/api/health").headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
+def test_the_api_listing_is_not_served(client):
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404
+
+
 def test_default_bind_host_is_localhost():
     assert app_module.DEFAULT_HOST == "127.0.0.1"

@@ -12,7 +12,7 @@ collector は既定で `127.0.0.1`（その Mac の中だけ）で待つので�
 - **同じ LAN**: Mac とスマホを同じ Wi-Fi などにつなぐ
 - **Tailscale のような VPN**: Mac とスマホを同じ仮想の私設ネットワーク（Tailscale では tailnet と呼ぶ）に入れる。家の外からも届き、通信は暗号化される
 
-どちらの道でも、`127.0.0.1` の外で待たせる時は、必ずトークン（`TRIPTYCH_TOKEN`。collector が API を使わせる相手を見分けるための合言葉の文字列）を付ける。トークンが無いと、そのネットワークにいる誰でも collector の API を使える。
+どちらの道でも、`127.0.0.1` の外で待たせる時は、必ずトークン（`TRIPTYCH_TOKEN`。collector が API を使わせる相手を見分けるための合言葉の文字列）を付ける。トークンが無い間、API は Mac の中から（`localhost`・`*.localhost`・`127.0.0.1` で開いた画面と、端末からの呼び出し）しか使えず、ほかの機器には 403 を返す。
 
 ### 1. トークンを作る
 
@@ -62,5 +62,5 @@ https で開ければ、上の制限は無くなる。triptych 自体は https �
 
 一つの手は Tailscale の Serve（tailnet の中だけに、Mac の中のサーバーを https で出す機能。インターネットに出す Funnel とは別）。Serve で `http://127.0.0.1:18000` を出せば、常駐させた collector をそのまま使える。設定は Tailscale の説明書に従う（このリポジトリには、その設定も手順の確認も入っていない）。
 
-- 常駐の collector をトークン無しで `127.0.0.1` に置いたまま Serve で出すと、tailnet の中の機器なら開ける。tailnet に入れる機器を自分のものだけにしておくか、`install` の時に `TRIPTYCH_TOKEN` を付ける
+- Serve で出す時も、`install` の時に `TRIPTYCH_TOKEN` を付ける（collector は `127.0.0.1` に置いたままでよい）。トークン無しのままだと、画面は開くが API は 403 になる
 - アドレスは Serve が出す https のアドレスになる。データは開くアドレスごとに別なので、http で使っていたデータは書き出して、https のアドレスで読み込む

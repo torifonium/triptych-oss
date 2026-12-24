@@ -93,7 +93,7 @@ TRIPTYCH_PORT=18000 .venv/bin/python -m backend.app
 
 | 名前 | 既定 | 効き目 |
 |---|---|---|
-| `TRIPTYCH_TOKEN` | 無し | 付けると、`/api/` で始まるリクエストは `Authorization: Bearer <値>` が一致しない限り 401 になる。画面そのもの（`/`）はトークン無しで開ける。画面の側は、設定（SETTINGS）の「collector 接続」の「Bearer トークン」に同じ値を入れる |
+| `TRIPTYCH_TOKEN` | 無し | 付けると、`/api/` で始まるリクエストは `Authorization: Bearer <値>` が一致しない限り 401 になる。付けない間は、その Mac の中から（`localhost`・`*.localhost`・`127.0.0.1`）だけ使え、ほかの機器やほかのサイトのページからは 403 になる。画面そのもの（`/`）はトークン無しで開ける。画面の側は、設定（SETTINGS）の「collector 接続」の「Bearer トークン」に同じ値を入れる |
 | `TRIPTYCH_HOST` | `127.0.0.1` | 待ち受けるアドレス。`python -m backend.app` と `scripts/launchd.sh install` で効く（`npm run api` では効かない） |
 | `TRIPTYCH_PORT` | `8787`（`python -m backend.app`）／`18000`（`scripts/launchd.sh`） | 待ち受けるポート。`python -m backend.app` と `scripts/launchd.sh install` で効く |
 | `TRIPTYCH_CATALOG_DB` | `backend/catalog.db` | カタログの SQLite ファイルの場所。collector とカタログを作るコマンドの両方に同じ値を渡す |

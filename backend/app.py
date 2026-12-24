@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
@@ -27,6 +28,7 @@ DIST_DIR = BACKEND_DIR.parent / "dist"
 TOKEN_ENV_VAR = "TRIPTYCH_TOKEN"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
+LOOPBACK = ("127.0.0.1", "::1")
 
 
 def get_auth_token() -> Optional[str]:
@@ -37,6 +39,21 @@ def get_auth_token() -> Optional[str]:
     """
     token = os.environ.get(TOKEN_ENV_VAR)
     return token or None
+
+
+def _from_this_machine(request: Request) -> bool:
+    """A caller on this machine, under one of its own names, that is not a page of another site.
+
+    The name: a foreign one can be pointed at 127.0.0.1 (DNS rebinding). Sec-Fetch-Site: a page may post a
+    form to any address without asking it first, and only the browser knows whose page it was.
+    """
+    name = request.url.hostname or ""
+    return (
+        request.client is not None
+        and request.client.host in LOOPBACK
+        and (name in ("localhost", *LOOPBACK) or name.endswith(".localhost"))
+        and request.headers.get("sec-fetch-site", "none") in ("none", "same-origin")
+    )
 
 
 @asynccontextmanager
@@ -56,7 +73,7 @@ async def _lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     from .api import catalog, catalog_jobs, kakuyomu, narou, ndl, openbd, search, watch
 
-    app = FastAPI(title="triptych collector", lifespan=_lifespan)
+    app = FastAPI(title="triptych collector", lifespan=_lifespan, openapi_url=None)
     if features.anilist_enabled():
         from .api import anilist
 
@@ -69,18 +86,24 @@ def create_app() -> FastAPI:
         app.include_router(module.router)
 
     @app.middleware("http")
-    async def bearer_auth_middleware(
+    async def api_guard_middleware(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        token = get_auth_token()
-        if token and request.url.path.startswith("/api"):
+        # the routed path: request.url is put together from the Host header, which the caller writes
+        if request.scope["path"].startswith("/api"):
+            token = get_auth_token()
+            if token is None and not _from_this_machine(request):
+                return JSONResponse(
+                    status_code=403, content={"detail": f"only this machine may call the API unless {TOKEN_ENV_VAR} is set"}
+                )
             header = request.headers.get("authorization", "")
-            expected = f"Bearer {token}"
-            if header != expected:
+            if token and not secrets.compare_digest(header.encode("latin-1"), f"Bearer {token}".encode()):
                 return JSONResponse(
                     status_code=401, content={"detail": "unauthorized"}
                 )
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+        return response
 
     @app.get("/api/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
