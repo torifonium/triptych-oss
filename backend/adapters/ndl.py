@@ -60,6 +60,7 @@ Volumes openBD does not know keep their NDL date.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import unicodedata
@@ -89,7 +90,10 @@ NDL_SEARCH_URL = "https://ndlsearch.ndl.go.jp/search"
 USER_AGENT = "triptych/0.1 (personal tracker)"
 REQUEST_HEADERS = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
 # cnt=500 の全件取得は数秒かかることがあり、httpx 既定の 5 秒では初回に ReadTimeout になる
-REQUEST_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+# 6 of 20 new queries took 30-47 s on 2026-12-25. Nobody waits that long: a search shows the other sources
+# after 12 s (backend/api/search.py) and a sync runs behind the screen.
+REQUEST_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+BUSY_WAIT = 20.0  # seconds before asking once more after a 429 (a limit on simultaneous callers; it clears soon)
 
 BOOKS_TTL_SECONDS = 6 * 60 * 60  # 6h
 YEARS_BACK = 2  # from=<this year - 2>
@@ -783,6 +787,9 @@ async def _fetch_books_xml(
     await _rate_limiter.acquire()
     try:
         response = await client.get(NDL_API_URL, params=params, headers=REQUEST_HEADERS)
+        if response.status_code == 429:
+            await asyncio.sleep(BUSY_WAIT)
+            response = await client.get(NDL_API_URL, params=params, headers=REQUEST_HEADERS)
         response.raise_for_status()
     except httpx.HTTPError as exc:
         raise SourceUnavailable("ndl", str(exc) or type(exc).__name__) from exc

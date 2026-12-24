@@ -32,9 +32,9 @@ Facts verified against the live API (2026-10-14):
   are not found by an `ndc` query at all; they are only reachable by title (the
   real-time adapter does that per series). The catalogued records of the months
   ahead mostly have no ISBN yet (2026-11: 70 of 78) and are dropped.
-- A query NDL has not answered before can take more than 30 s (ReadTimeout); the
-  retry a few seconds later is answered from its cache, so the timeouts are only
-  a delay (about 4 in 10 requests on 2026-10-14).
+- A query NDL has not answered before can take more than 30 s (about 4 in 10 on
+  2026-10-14; 6 of 20 took 30-47 s on 2026-12-25), so a request waits 60 s. The
+  retry a few seconds after a timeout is often answered from its cache.
 - Under load the API answers HTTP 429 with an XML `<error>` body and no
   Retry-After ("同時アクセス数の上限" - a concurrency limit, not a quota; it
   cleared within seconds when probed). `runtime.request_with_retry` would wait
@@ -89,7 +89,7 @@ from ..runtime import Clock, HarvestResult, Pacer, request_with_retry
 
 SOURCE = "ndl"
 REQUEST_INTERVAL = 1.0  # seconds between requests (1 req/s)
-REQUEST_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+REQUEST_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 PAGE_SIZE = 500  # NDL's maximum `cnt`
 REACH = 500  # records reachable per query: idx + cnt - 1 must not pass this
 MONTHS_BACK = 12

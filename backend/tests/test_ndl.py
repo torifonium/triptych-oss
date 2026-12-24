@@ -599,6 +599,27 @@ async def test_series_raises_source_unavailable_on_http_error():
 
 
 @pytest.mark.asyncio
+async def test_a_busy_ndl_is_asked_once_more(monkeypatch):
+    monkeypatch.setattr(ndl, "BUSY_WAIT", 0.01)
+    replies: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host != "ndlsearch.ndl.go.jp":
+            return httpx.Response(200, json=[])
+        status = replies.pop(0)
+        return httpx.Response(status, content=HONZUKI_XML if status == 200 else b"<error><code>429</code></error>")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        replies[:] = [429, 200]
+        dto = await ndl.series(HONZUKI, "novel", client=client, cache=None, today=TODAY, upcoming=None)
+        assert dto.releases and replies == []
+        replies[:] = [429, 429, 200]
+        with pytest.raises(SourceUnavailable):
+            await ndl.series(HONZUKI, "novel", client=client, cache=None, today=TODAY, upcoming=None)
+        assert replies == [200]
+
+
+@pytest.mark.asyncio
 async def test_broken_payload_is_not_cached(tmp_path):
     cache = TTLCache(db_path=tmp_path / "cache.db")
     async with _client(b"<html>maintenance", Calls()) as client:
