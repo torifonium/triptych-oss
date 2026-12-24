@@ -76,7 +76,7 @@ npm run api
 
 ブラウザで http://triptych.localhost:18000 を開く。Chrome なら、Dock から開けるアプリとして入れられる（[docs/app.md](docs/app.md)）。
 
-カタログはこの時点では空なので、別のターミナルで作る（初回は目安で1〜2時間。途中で止めても同じコマンドで続きから進む）。
+カタログはこの時点では空なので、別のターミナルで作る（初回は目安で1時間半。国立国会図書館サーチが混んでいると6時間近くかかる。途中で止めても同じコマンドで続きから進む）。
 
 ```bash
 .venv/bin/python -m backend.catalog build

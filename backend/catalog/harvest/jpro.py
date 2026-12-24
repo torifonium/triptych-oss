@@ -126,7 +126,7 @@ METADATA_PREFIX = "dcndl"
 REQUEST_INTERVAL = 1.0  # seconds between requests (1 req/s)
 REQUEST_TIMEOUT = httpx.Timeout(90.0, connect=10.0)  # a first page was once 41 s
 PAGE_SIZE = 200  # records per page (set by the server)
-WINDOW_DAYS = 30  # a build asks the updates of the last 30 days (2026-10-15: ~23,000 records, ~150 requests, 12-22 min)
+WINDOW_DAYS = 30  # a build asks the updates of the last 30 days (2026-10-15: ~23,000 records, ~150 requests, 12-22 min; 2026-12-25: ~55,000, ~290, 1 h 40 min)
 SETTLE_DAYS = 2  # a day is final this many days after it (CloudFront keeps answers ~23 h)
 RECENT_MARGIN_DAYS = 1  # build --recent starts this long before the last finished run
 MAX_DAY_RECORDS = 20_000  # a day above this is a bulk re-stamp of the set and is skipped
