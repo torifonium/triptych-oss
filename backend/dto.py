@@ -112,6 +112,7 @@ class NdlSeriesDTO(BaseModel):
     lines: list[NdlLine] = Field(default_factory=list)
     line: str = ""
     releases: list[ReleaseDTO] = Field(default_factory=list)  # newest first, max 30
+    error: Optional[str] = None  # NDL did not answer: `releases` is only the catalog's 近刊
 
 
 class BroadcastDTO(BaseModel):

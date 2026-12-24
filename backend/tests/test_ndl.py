@@ -819,6 +819,25 @@ async def test_series_reads_the_jpro_rows_of_the_catalog_by_default(tmp_path, mo
 
 
 @pytest.mark.asyncio
+async def test_a_known_line_keeps_the_catalogs_volumes_when_ndl_is_down(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("", request=request)
+
+    monkeypatch.setattr(errors, "last_adapter_errors", {})
+    upcoming = [_upcoming(HONZUKI_NEW, GOGO, "novel", "2027-03-10")]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        async def ask(line):
+            return await ndl.series(HONZUKI, "novel", line=line, client=client, cache=None, today=TODAY, upcoming=upcoming)
+
+        dto = await ask("")
+        assert (_isbns(dto), dto.error) == ([HONZUKI_NEW], "ReadTimeout")
+        assert errors.last_adapter_errors["ndl"].message == "ReadTimeout"
+        for line in (None, "TOジュニア文庫"):  # only NDL knows the default line / nothing to come in this one
+            with pytest.raises(SourceUnavailable):
+                await ask(line)
+
+
+@pytest.mark.asyncio
 async def test_a_missing_catalog_changes_nothing():
     with_default = await _series(HONZUKI_XML, HONZUKI, "novel")  # conftest: TRIPTYCH_CATALOG_DB does not exist
     without = await _series(HONZUKI_XML, HONZUKI, "novel", upcoming=None)

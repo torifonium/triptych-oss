@@ -68,6 +68,8 @@ interface NdlSeriesDTO {
   lines: Array<{ key: string; label: string; count: number }>;
   line: string;
   releases: ReleaseDTO[];
+  /** 国立国会図書館サーチが答えなかった理由。その時の releases はカタログの近刊だけ。 */
+  error?: string | null;
 }
 
 /** しょぼかるの番組1枠（日付は朝5時区切り、時刻は '25:30' 表記）。 */
@@ -143,6 +145,8 @@ export interface SyncOptions {
   sources?: Partial<Record<SyncSource, boolean>>;
   /** 同期のあとにアニメ化検知を走らせるか。省略時は設定に従う。 */
   detect?: boolean;
+  /** この Edition だけを取りに行く（足した直後）。1h スロットルにかけず、最終同期の時刻も進めない。検知は走らせない。 */
+  only?: readonly string[];
 }
 
 export interface SyncRunResult {
@@ -199,7 +203,7 @@ async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promis
   const metaEntry = await database.meta.get(SYNC_META_KEY);
   const meta: SyncMeta = (metaEntry?.value as SyncMeta | undefined) ?? {};
 
-  if (!ctx.force && meta.lastSyncAt) {
+  if (!ctx.force && !opts.only && meta.lastSyncAt) {
     const elapsed = now().getTime() - new Date(meta.lastSyncAt).getTime();
     if (elapsed < THROTTLE_MS) {
       return {
@@ -220,11 +224,13 @@ async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promis
     ...(aniEnabled ? {} : { anilist: false }),
     ...(syoboiEnabled() ? {} : { syoboi: false }),
   };
-  const editions = (await listEditions(database)).filter((e) => TRACKED_STATUSES.includes(e.status));
+  const editions = (await listEditions(database)).filter(
+    (e) => TRACKED_STATUSES.includes(e.status) && (!opts.only || opts.only.includes(e.id)),
+  );
   const works = new Map((await listWorks(database)).map((w) => [w.id, w]));
   const plan = planTasks(editions, works, (source) => sources[source] !== false);
 
-  const errors: SyncErrors = {};
+  const errors: SyncErrors = opts.only ? { ...meta.lastSyncErrors } : {};
   let succeeded = 0;
   let failed = 0;
 
@@ -250,7 +256,7 @@ async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promis
   const syncedAt = now().toISOString();
 
   // 検知の 24h スロットルは force と独立。検知の失敗で同期結果を壊さない。
-  if (aniEnabled && (opts.detect ?? prefs.detection)) {
+  if (aniEnabled && !opts.only && (opts.detect ?? prefs.detection)) {
     try {
       const detection = await runDetection({ database, now: opts.now, refresh: ctx.force });
       const messages = Object.values(detection.errors);
@@ -266,7 +272,7 @@ async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promis
   }
 
   const allFailed = succeeded === 0 && failed > 0;
-  const lastSyncAt = allFailed ? meta.lastSyncAt : syncedAt;
+  const lastSyncAt = allFailed || opts.only ? meta.lastSyncAt : syncedAt;
   const nextMeta: SyncMeta = { lastSyncAt, lastSyncErrors: errors };
   await database.meta.put({ key: SYNC_META_KEY, value: nextMeta });
 
@@ -634,6 +640,7 @@ async function syncPaperBooks(edition: Edition, work: Work | undefined, ctx: Syn
       mergeRelease(toMergeInput(edition.id, release, 'ndl'), database, { now: ctx.now() }),
     );
   }
+  if (dto.error) throw new ApiError(502, dto.error);
 }
 
 /** 検索で選んだ NDL シリーズ（externalId "<kind>:<line>:<シリーズ名>"）の line。 */

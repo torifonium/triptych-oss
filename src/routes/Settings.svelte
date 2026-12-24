@@ -49,7 +49,7 @@
   } from '../lib/db/store';
   import { TOKEN_KEY, getApiBase, setApiBase, setApiToken } from '../lib/api';
   import { runSync } from '../lib/sync/engine';
-  import { beginSync, completeSync, failSync, syncStatus } from '../lib/sync/status.svelte';
+  import { beginSync, completeSync, failSync, onSyncFinished, syncStatus } from '../lib/sync/status.svelte';
   import { BUILD_COMMAND, fetchCatalogStats } from '../lib/catalog/api';
   import type { CatalogStats } from '../lib/catalog/types';
   import { formatJstDateTime } from '../lib/catalog/view';
@@ -191,13 +191,7 @@
   });
 
   // 同期（自動・手動）が終わったら、未読の数と却下の一覧を読み直す
-  const syncSeen = { at: syncStatus.lastSyncAt };
-  $effect(() => {
-    const at = syncStatus.lastSyncAt;
-    if (!at || at === syncSeen.at) return;
-    syncSeen.at = at;
-    void refreshLibrary();
-  });
+  onSyncFinished(() => void refreshLibrary());
 
   // ─── 同期 ───
 

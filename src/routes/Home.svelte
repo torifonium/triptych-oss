@@ -6,7 +6,7 @@
   import { formatReleaseDate, todayJst } from '../lib/dates';
   import { navigate } from '../lib/router.svelte';
   import { runSync } from '../lib/sync/engine';
-  import { syncStatus, beginSync, completeSync, failSync } from '../lib/sync/status.svelte';
+  import { syncStatus, beginSync, completeSync, failSync, onSyncFinished } from '../lib/sync/status.svelte';
   import { acceptDetection, rejectDetection } from '../lib/sync/detect';
   import { fetchCatalogWorks } from '../lib/catalog/api';
   import type { CatalogWorkSummary } from '../lib/catalog/types';
@@ -89,14 +89,8 @@
   onMount(() => void loadWatchState());
   const dueNow = $derived(dueTasks(watchState.items));
 
-  // 起動時の自動同期（App 側）が終わったら読み直す
-  const syncSeen = { at: syncStatus.lastSyncAt };
-  $effect(() => {
-    const at = syncStatus.lastSyncAt;
-    if (!at || at === syncSeen.at) return;
-    syncSeen.at = at;
-    void refresh();
-  });
+  // 起動時と足した直後の同期（App 側）が終わったら読み直す
+  onSyncFinished(() => void refresh());
 
   onMount(() => {
     const tick = () => {

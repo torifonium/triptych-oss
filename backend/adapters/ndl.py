@@ -45,7 +45,8 @@ not catalogued yet, `backend.catalog.upcoming`; written by `python -m backend.ca
 search did not return is added as one more 近刊 record (its line comes from its label like any
 other record); for an ISBN the search did return, only the kind is taken from the row (JPRO's
 genre words) when the record has no NDC. Same ISBN, same volume: nothing is listed twice, and a
-catalogued record keeps its NDC kind. Without a catalog nothing changes.
+catalogued record keeps its NDC kind. Without a catalog nothing changes. When NDL does not
+answer and the line is known, these rows are returned by themselves, with the reason in `error`.
 
 Dates keep their real precision: `2026.8.25` / `2026-08-25` -> day,
 `2026.8` / `2026年8月` -> month, `2026` / `[2026]` -> year. For the picked
@@ -843,6 +844,7 @@ async def _sharpen_dates(
 
 
 _DEFAULT_UPCOMING: Any = object()
+_NO_BOOKS = b"<rss/>"  # NDL's side of the answer when it did not give one
 
 
 def _in_line(book: _Book, line: str) -> bool:
@@ -917,16 +919,26 @@ async def series(
 
     owns_client = client is None
     http = client or httpx.AsyncClient(timeout=REQUEST_TIMEOUT)
+    down: Optional[SourceUnavailable] = None
     try:
-        xml_bytes = await _fetch_books_xml(
-            title, client=http, cache=cache, refresh=refresh, today=today
-        )
+        try:
+            xml_bytes = await _fetch_books_xml(
+                title, client=http, cache=cache, refresh=refresh, today=today
+            )
+        except SourceUnavailable as exc:
+            if line is None:  # which line is the default, only NDL's answer can tell
+                raise
+            xml_bytes, down = _NO_BOOKS, exc
         extra = _resolve_upcoming(upcoming, title)
         kind_books = [b for b in analyze(xml_bytes, title, extra) if b.kind == kind]
         chosen = line if line is not None else _default_line(kind_books)
         picked = sorted(
             (b for b in kind_books if _in_line(b, chosen)), key=_newest_first, reverse=True
         )[:MAX_RELEASES]
+        if down is not None:
+            if not picked:
+                raise down
+            record_adapter_error(down.source, down.message)
         releases = await _sharpen_dates(
             [_to_release(b) for b in picked],
             client=http,
@@ -942,7 +954,12 @@ async def series(
         key=lambda r: (r.date, _PRECISION_RANK[r.precision], r.externalId or ""),
         reverse=True,
     )
-    return NdlSeriesDTO(lines=_summarize_lines(kind_books), line=chosen, releases=releases)
+    return NdlSeriesDTO(
+        lines=_summarize_lines(kind_books),
+        line=chosen,
+        releases=releases,
+        error=down.message if down else None,
+    )
 
 
 # -- search ---------------------------------------------------------------------------

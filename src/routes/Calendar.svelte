@@ -5,6 +5,7 @@
   import type { Release, Edition, Work } from '../lib/db/schema';
   import { formatReleaseDate, todayJst } from '../lib/dates';
   import { navigate } from '../lib/router.svelte';
+  import { onSyncFinished } from '../lib/sync/status.svelte';
   import { preferences, type WeekStart, type WeekViewStart } from '../lib/preferences';
   import { fetchCatalogEvents } from '../lib/catalog/api';
   import type { CatalogEventPage } from '../lib/catalog/types';
@@ -136,6 +137,9 @@
     const id = setInterval(() => (now = new Date()), 60_000);
     return () => clearInterval(id);
   });
+
+  // 起動時と足した直後の同期（App 側）が終わったら読み直す
+  onSyncFinished(() => void refresh());
 
   const tracked = $derived(trackedReleases(releases, editionMap));
   const filtered = $derived(filterByMedia(tracked, editionMap, mediaFilter));

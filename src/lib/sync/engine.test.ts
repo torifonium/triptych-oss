@@ -227,6 +227,18 @@ describe('runSync: NDL（文庫・漫画）', () => {
     );
   });
 
+  it('図書館サーチが答えない時は、カタログの近刊だけ入れてエラーを残し、次に開いた時に取り直す', async () => {
+    const manga = await setup('漫画', { mediaType: 'manga', title: '漫画' });
+    const dto = { ...ndlDto([volume('9784041170922', '11巻', '2026-12-26')]), error: 'ReadTimeout' };
+    mockFetch({ '/api/ndl/series': () => dto });
+
+    const result = await runSync({ database: db, now: () => NOW });
+
+    expect(await listReleasesByEdition(manga.id, db)).toMatchObject([{ date: '2026-12-26' }]);
+    expect(result.errors.ndl?.message).toContain('相手先が応答しませんでした');
+    expect(result.lastSyncAt).toBeUndefined();
+  });
+
   it('日付の不正な巻があっても、他の巻は取り込みエラーにもしない', async () => {
     const ln = await setup('本好きの下剋上', { mediaType: 'light-novel', title: '本好き' });
     mockFetch({
@@ -439,6 +451,43 @@ describe('runSync: AniList・しょぼいカレンダーなし', () => {
   });
 });
 
+
+describe('runSync: 足した作品だけ（only）', () => {
+  const later = at('2026-10-13T03:10:00.000Z'); // 前の同期の10分後
+
+  it('その Edition だけを1時間以内でも取りに行き、最終同期の時刻は進めない', async () => {
+    await setup('前からの漫画', { mediaType: 'manga', title: '前からの漫画' });
+    const calls = mockFetch({ '/api/ndl/series': () => ndlDto([volume('9784048117081', '9巻', '2026-12-28')]) });
+    await runSync({ database: db, now: () => NOW });
+    const added = await setup('足した漫画', { mediaType: 'manga', title: '足した漫画' });
+    calls.length = 0;
+
+    const result = await runSync({ database: db, now: later, only: [added.id] });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].search).toContain(encodeURIComponent('足した漫画'));
+    expect(await listReleasesByEdition(added.id, db)).toMatchObject([{ date: '2026-12-28' }]);
+    expect(result).toMatchObject({ ran: true, errors: {}, lastSyncAt: NOW.toISOString() });
+    // 全部の同期の1時間は、前に全部を取りに行った時から数える
+    expect(await runSync({ database: db, now: later })).toMatchObject({ skipped: 'throttled', lastSyncAt: NOW.toISOString() });
+  });
+
+  it('取れなければエラーを残し、ほかのソースの前のエラーは消さない', async () => {
+    await setup('小説', {
+      mediaType: 'web-novel',
+      title: 'W',
+      sourceRefs: [{ source: 'narou', externalId: 'n1', url: 'u' }],
+    });
+    mockFetch({ '/api/narou/': () => fail(), '/api/ndl/series': () => fail() });
+    await runSync({ database: db, now: () => NOW });
+    const added = await setup('足した漫画', { mediaType: 'manga', title: '足した漫画' });
+
+    const result = await runSync({ database: db, now: later, only: [added.id] });
+
+    expect(Object.keys(result.errors).sort()).toEqual(['narou', 'ndl']);
+    expect((await db.meta.get('sync'))?.value).toMatchObject({ lastSyncErrors: result.errors });
+  });
+});
 
 describe('errorMessage', () => {
   it('collector の状態コードを言葉にし、つながらない時はそう書く', () => {

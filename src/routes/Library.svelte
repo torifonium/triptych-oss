@@ -4,6 +4,7 @@
   import { listEditions, listReleases, listWorks, createWork } from '../lib/db/store';
   import type { Edition, Release, Work, MediaType, Status } from '../lib/db/schema';
   import { navigate } from '../lib/router.svelte';
+  import { onSyncFinished } from '../lib/sync/status.svelte';
   import Cover from '../lib/components/Cover.svelte';
   import FilterChip from '../lib/components/FilterChip.svelte';
   import { MEDIA_TYPE_LABELS, MEDIA_TYPES, STATUS_LABELS, STATUSES, statusLabel, workStatusLabel } from '../lib/components/labels';
@@ -90,6 +91,9 @@
   }
 
   onMount(refresh);
+
+  // 起動時と足した直後の同期（App 側）が終わったら読み直す
+  onSyncFinished(() => void refresh());
 
   function setSort(next: LibrarySort) {
     sort = next;

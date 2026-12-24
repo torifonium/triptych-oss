@@ -132,8 +132,8 @@ export const AUTO_SYNC_LABELS: Record<AutoSyncMode, string> = {
 };
 
 export const AUTO_SYNC_NOTES: Record<AutoSyncMode, string> = {
-  launch: 'アプリを開いた時に同期します（前回から1時間以内なら飛ばします）。',
-  hourly: '開いた時と、開いている間は1時間ごとに同期します。',
+  launch: 'アプリを開いた時に同期します（前回から1時間以内なら飛ばします）。足した作品の予定は、その場で取りに行きます。',
+  hourly: '開いた時と、開いている間は1時間ごとに同期します。足した作品の予定は、その場で取りに行きます。',
   manual: '自動では同期しません。「今すぐ同期」で取りに行きます。',
 };
 

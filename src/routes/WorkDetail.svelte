@@ -14,6 +14,7 @@
   import { fetchCatalogWork } from '../lib/catalog/api';
   import type { CatalogWorkDetail } from '../lib/catalog/types';
   import { navigate, replaceQuery, route } from '../lib/router.svelte';
+  import { onSyncFinished } from '../lib/sync/status.svelte';
   import CoverHero from '../lib/components/CoverHero.svelte';
   import EditionCard from '../lib/components/EditionCard.svelte';
   import MarkButtons from '../lib/components/MarkButtons.svelte';
@@ -150,6 +151,9 @@
       );
     });
   });
+
+  // 起動時と足した直後の同期（App 側）が終わったら読み直す
+  onSyncFinished(() => void refresh());
 
   const tabDomId = (editionId: string) => `edition-tab-${editionId}`;
 

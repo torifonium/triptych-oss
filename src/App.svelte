@@ -25,6 +25,7 @@
   import { setTimeNotation } from './lib/dates'
   import { subscribeFeatures, waitForFeatures } from './lib/features'
   import { loadWatchState } from './lib/watch/state.svelte'
+  import { liveQuery } from 'dexie'
   import { db, type Edition, type Release } from './lib/db/schema'
   import { listEditions, listReleases } from './lib/db/store'
   import { fillWorksFromCatalog } from './lib/catalog/origin-backfill'
@@ -68,6 +69,7 @@
     // 自動同期の前に collector の機能（AniList の有無）を知る。まだ起動中なら待ち、つながったら「やること」も読み直す。つながらなくても有効のまま進む
     if (await waitForFeatures()) void loadWatchState()
     if (autoSyncPlan(preferences.get('autoSync')).onLaunch) await autoSync()
+    launched = true
   })
 
   // 作品の控え（カタログの作品 ID・原作の媒体）を今のカタログに合わせ、表紙の無い文庫・漫画を原作側の表紙で埋める（アニメの絵を代わりにしない）。開いている画面には次に開いた時から効く
@@ -82,12 +84,13 @@
   // 自動同期を最後に試みた時刻。全ソース失敗で最終同期が進まなくても、1時間ごとより頻繁には試さない
   let lastAutoAttempt: number | null = null
 
-  async function autoSync() {
+  /** only: 足したばかりの Edition。無ければ全部（前回から1時間以内なら飛ばす）。 */
+  async function autoSync(only?: string[]) {
     if (syncStatus.running) return
-    lastAutoAttempt = Date.now()
+    if (!only) lastAutoAttempt = Date.now()
     beginSync()
     try {
-      const result = await maybeAutoSync()
+      const result = await maybeAutoSync({ only })
       // 全ソース失敗・スロットルでスキップした時も、result.lastSyncAt は前回の同期時刻のまま返る
       let lastSyncAt = result.lastSyncAt
       if (!lastSyncAt) {
@@ -103,6 +106,28 @@
       failSync({})
     }
   }
+
+  // 足した作品の予定は、次の同期を待たずにその場で取りに行く（起動時の同期が終わってから。手動のみの時は行かない）。
+  // 足す場所は検索・カタログ・作品の画面などに分かれているので、できた Edition をここで見つける。読み込んだ控えの Edition は作った日時が古いので入らない
+  let launched = $state(false)
+  let added = $state<string[]>([])
+  onMount(() => {
+    const openedAt = new Date().toISOString()
+    const seen = new Set<string>()
+    const sub = liveQuery(() => listEditions()).subscribe((editions) => {
+      const fresh = editions.filter((e) => e.createdAt >= openedAt && !seen.has(e.id)).map((e) => e.id)
+      if (fresh.length === 0) return
+      fresh.forEach((id) => seen.add(id))
+      added = [...added, ...fresh]
+    })
+    return () => sub.unsubscribe()
+  })
+  $effect(() => {
+    if (!launched || syncStatus.running || added.length === 0 || autoSyncMode === 'manual') return
+    const only = $state.snapshot(added)
+    added = []
+    void autoSync(only)
+  })
 
   /** 前回の同期の時刻とエラーを出す（つながるのを待つ間と、手動のみの時）。 */
   async function restoreLastSync() {
