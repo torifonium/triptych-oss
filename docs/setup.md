@@ -38,7 +38,7 @@ python3 -m venv .venv
 画面の部品を入れる。
 
 ```bash
-npm install
+npm ci
 ```
 
 ## 起動する
@@ -146,14 +146,20 @@ curl http://127.0.0.1:18000/api/health
 git pull
 ```
 
-Python と画面の部品を入れ直す（変わっていなければ何もしない）。
+`package-lock.json` の変更が上書きされると言われて止まる時は、前に `npm install` がこのファイルを書き換えている。元に戻してから、もう一度 `git pull` する。
+
+```bash
+git checkout package-lock.json
+```
+
+Python と画面の部品を入れ直す。
 
 ```bash
 .venv/bin/pip install -r requirements.txt
 ```
 
 ```bash
-npm install
+npm ci
 ```
 
 画面をビルドし直す。

@@ -61,7 +61,7 @@ python3 -m venv .venv
 画面に必要なものを入れて、ビルドする（`dist/` ができる）。
 
 ```bash
-npm install
+npm ci
 ```
 
 ```bash
