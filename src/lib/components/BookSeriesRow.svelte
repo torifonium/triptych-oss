@@ -28,7 +28,15 @@
   <ul>
     {#each list as volume (volume.id)}
       <li class:coming={volume.coming}>
-        <span class="name">{volume.name}</span><span class="mono">{volume.date}</span>{#if volume.coming}<span class="soon">発売予定</span>{/if}
+        {#if volume.url}
+          <a class="name" href={volume.url} target="_blank" rel="noopener noreferrer"
+            >{volume.name}<span class="sr-only">を国立国会図書館サーチで開く（新しいタブ）</span></a
+          >
+        {:else}
+          <span class="name">{volume.name}</span>
+        {/if}
+        <span class="mono">{volume.date}</span>
+        {#if volume.coming}<span class="soon">発売予定</span>{/if}
       </li>
     {/each}
   </ul>
@@ -84,8 +92,6 @@
     overflow-wrap: anywhere;
   }
   ul {
-    display: grid;
-    gap: 0.2rem;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -94,6 +100,7 @@
   li {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0 0.75rem;
     color: var(--muted);
   }
@@ -103,7 +110,12 @@
   }
   .name {
     min-width: 3em;
+    padding: 0.2rem 0; /* 指で押せる高さ（24px） */
     overflow-wrap: anywhere;
+  }
+  a.name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .soon {
     font-size: 0.6875rem;

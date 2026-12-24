@@ -7,12 +7,13 @@
   let open = $state(false);
   let box = $state<HTMLElement>();
   let height = $state(0);
+  let width = $state(0); // 狭まって行が増えても切った高さは同じなので、幅でも測り直す
   const body = $derived(text.trim().replace(/\n\s*\n/g, '\n')); // 空行で行数を使わない
-  const long = $derived(open || (height > 0 && !!box && box.scrollHeight > height + 1));
+  const long = $derived(open || (width > 0 && height > 0 && !!box && box.scrollHeight > height + 1));
 </script>
 
 <div>
-  <p class="text" class:closed={!open} style:--lines={lines} bind:this={box} bind:clientHeight={height}>{body}</p>
+  <p class="text" class:closed={!open} style:--lines={lines} bind:this={box} bind:clientHeight={height} bind:clientWidth={width}>{body}</p>
   {#if long}
     <button type="button" class="btn btn-quiet more" aria-expanded={open} onclick={() => (open = !open)}>
       <span>{open ? '閉じる' : '続きを読む'}</span>

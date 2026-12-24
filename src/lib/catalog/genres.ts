@@ -39,6 +39,8 @@ const LABELS: Record<string, string> = {
   'Outdoor Activities': 'アウトドア', Camping: 'キャンプ', Mountaineering: '登山', Fishing: '釣り', Agriculture: '農業', Horticulture: '園芸',
   Astronomy: '天文', Medicine: '医療', Veterinarian: '獣医', Firefighters: '消防', Economics: '経済', 'Software Development': 'プログラミング',
   Trains: '鉄道', Cars: '車', Motorcycles: 'バイク', Mopeds: '原付', Aviation: '飛行機', Ships: '船', Tanks: '戦車', Bar: '酒場',
+  // 投稿サイトの英字のジャンル・タグ（カクヨムの「SF」はジャンルの名前）
+  SF: 'SF', VRMMO: 'VRMMO',
 };
 
 const JAPANESE = /[ぁ-んァ-ヶ一-龠]/;

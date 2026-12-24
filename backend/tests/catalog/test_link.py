@@ -818,7 +818,7 @@ def test_next_label_of_a_book_is_its_volume(tmp_path):
 # --------------------------------------------------------------------------- summary
 
 
-def test_next_date_prefers_the_nearest_with_month_start_for_partial_dates(tmp_path):
+def test_next_date_is_a_known_day_before_the_month_or_year_it_falls_in(tmp_path):
     entries = [
         _anilist(1, "anime", "未来の作品 第2期", status="NOT_YET_RELEASED", popularity=100,
                  start_date="2027-01-01", start_precision="month"),
@@ -834,8 +834,8 @@ def test_next_date_prefers_the_nearest_with_month_start_for_partial_dates(tmp_pa
     run_link(conn, today=TODAY)
 
     s = _summary(conn, _cluster(conn, "anilist:1"))
-    # 2026-10 (month) still covers today and sorts by its first day, before 10-20
-    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-10-01", "month", "5巻")
+    # "2026-10" says less than 10-20, a day of it (the list of coming works counts to the end of the period too)
+    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-10-20", "day", "6巻")
     assert s["anime_status"] == "NOT_YET_RELEASED"
 
 
@@ -863,7 +863,7 @@ def test_next_date_from_episode_unaired_anime_and_year_precision(tmp_path):
     s = _summary(conn, "anilist:1")
     assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-10-17", "day", "第3話")
     s = _summary(conn, "anilist:10")
-    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-01-01", "year", "放送開始")
+    assert (s["next_date"], s["next_precision"], s["next_label"]) == ("2026-11-03", "day", "特別編")
     s = _summary(conn, "anilist:20")
     assert (s["next_date"], s["next_precision"], s["next_label"]) == (None, None, None)
     s = _summary(conn, _cluster(conn, "syoboi:30"))
@@ -1703,6 +1703,32 @@ def test_a_volume_already_out_by_its_day_is_not_coming_by_its_month(tmp_path):
     assert (summary["next_date"], summary["next_label"]) == ("2027-03-05", "24巻")
 
 
+def test_two_volumes_of_one_day_are_told_apart_by_their_number(tmp_path):
+    conn = _open(tmp_path, [_anilist(1, "manga", "空の宿"), _upcoming("1", "空の宿(10)", "manga", "2026-12-25"), _upcoming("2", "空の宿(9)", "manga", "2026-12-25")])
+    run_link(conn, today=TODAY)
+    assert _summary(conn, "anilist:1")["next_label"] == "9巻"
+
+
+def test_which_record_is_of_the_same_volume(tmp_path):
+    """The month of a volume whose day is known says nothing, also when only the publisher marks it as the last one.
+    The comic's volume 3 is not the novel's."""
+    conn = _open(tmp_path, [
+        _anilist(1, "manga", "空の宿"),
+        _upcoming("1", "空の宿(5)(完)", "manga", "2026-10-10"),
+        _book(2, "空の宿 5", "空の宿", "manga", "2026-10-01", precision="month"),
+        _anilist(3, "novel", "海の宿", creators=["空野 花"]),
+        _anilist(4, "manga", "海の宿", creators=["空野 花"]),
+        _book(5, "海の宿 3", "海の宿", "novel", "2025-05-10", creators=["空野 花"]),
+        _book(6, "海の宿 3", "海の宿", "manga", "2027-01-01", precision="month", creators=["空野 花"]),
+    ], [("anilist:3", "anilist:4", "ADAPTATION")])
+    conn.execute("UPDATE entries SET extra = json_set(extra, '$.volume', substr(title, -1)) WHERE id IN ('ndl:2', 'ndl:5', 'ndl:6')")
+    conn.commit()
+    run_link(conn, today=TODAY)
+    assert _summary(conn, "anilist:1")["next_label"] is None
+    sea = _summary(conn, "anilist:3")
+    assert (sea["next_date"], sea["next_precision"], sea["next_label"]) == ("2027-01-01", "month", "漫画 3巻")
+
+
 @pytest.mark.parametrize("title, head, rest", [
     ("空の宿 第3期", "空の宿", "第3期"),
     ("空の宿・外伝～客と、女将～ 3rd season", "空の宿・外伝〜客と, 女将〜", "3rd season"),  # marks and width do not count
@@ -1713,6 +1739,9 @@ def test_a_volume_already_out_by_its_day_is_not_coming_by_its_month(tmp_path):
     ("空の宿", "空の宿", ""),
     ("海の宿", "空の宿", "海の宿"),
     ("INNKEEPER", "INN", "INNKEEPER"),
+    ("空の宿と百の客", "空の宿", "空の宿と百の客"),  # a particle: the title goes on (どろろ / どろろと百鬼丸伝)
+    ("空の宿おかわり", "空の宿", "おかわり"),
+    ("空の宿 はじまりの鐘", "空の宿", "はじまりの鐘"),
 ])
 def test_what_a_title_says_after_the_works_own(title, head, rest):
     assert after_title(title, head) == rest
@@ -1779,7 +1808,7 @@ def test_a_season_is_dated_by_its_own_row_not_by_the_month_of_its_broadcast_row(
     run_link(conn, today=TODAY)
     known, vague = _summary(conn, "anilist:1"), _summary(conn, "anilist:2")
     assert (known["next_date"], known["next_precision"], known["next_label"]) == ("2027-01-09", "day", "放送開始")
-    assert vague["next_date"] == "2027-01-01"  # the nearest of the two, as before
+    assert (vague["next_date"], vague["next_precision"]) == ("2027-04-01", "month")  # the month says more than "2027"
 
 
 def test_names_written_given_name_first_are_turned_round(tmp_path):

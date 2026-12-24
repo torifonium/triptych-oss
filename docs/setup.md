@@ -174,7 +174,7 @@ scripts/launchd.sh restart
 .venv/bin/python -m backend.catalog link
 ```
 
-2026-12-24 の版から、作品の画面に作者の紹介文（なろう・カクヨム）を出す。それより前に作ったカタログには紹介文が無いので、差分の更新（`build --recent`。最後に `link` も走る）か、次の週1の更新で入る。カクヨムの上位100より下は `build --fresh` で入る（[catalog.md](catalog.md)）。
+2026-12-24 の版から、作品の画面に作者の紹介文（なろう・カクヨム）を出す。それより前に作ったカタログには紹介文が無い。差分の更新（`build --recent`。最後に `link` も走る）か次の週1の更新で、なろうの全部と、カクヨムの各ジャンルの上位100に入る。カクヨムの残りにも入れるなら `build --fresh` を走らせる（[catalog.md](catalog.md)）。
 
 ## テスト
 

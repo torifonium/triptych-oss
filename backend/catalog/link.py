@@ -1163,8 +1163,9 @@ def _next_event(
 ) -> Optional[tuple[date, str, Optional[str]]]:
     """Nearest upcoming (date, precision, label) on or after `today`. `twins`: broadcast rows whose season says when itself."""
 
-    def volume(row: _Row) -> tuple[str, Optional[str]]:
-        return _series_key(row, keys), _book_label(row, work_title)
+    def volume(row: _Row) -> tuple[Any, ...]:
+        # a novel and its comic count their own volumes; only the publisher's record says which one is the last
+        return row.extra.get("kindHint"), _series_key(row, keys), (_book_label(row, work_title) or "").replace("（完結）", "")
 
     # "18巻" of which? said when the work has both novels and comics
     sides = {"漫画" if r.kind == "manga" or r.extra.get("kindHint") == "manga" else "小説" for r in members if r.kind != "anime"}
@@ -1176,13 +1177,14 @@ def _next_event(
 
     # the library's record of a volume gives the month, the publisher's gave the day: the day tells whether it is out
     dated = {volume(r) for r in members if r.kind == "book" and r.precision == "day"}
-    candidates: list[tuple[date, int, int, Optional[str], str]] = []
+    candidates: list[tuple[date, int, int, Optional[str], date, str]] = []
 
     def add(when: Optional[date], precision: Optional[str], order: int, label: Optional[str]) -> None:
         if when is None or precision is None:
             return
-        if period_end(when, precision) >= today:
-            candidates.append((when, PRECISION_RANK[precision], order, label, precision))
+        end = period_end(when, precision)
+        if end >= today:
+            candidates.append((end, PRECISION_RANK[precision], order, label, when, precision))
 
     for row in members:
         if row.kind == "anime" and row.idx not in twins:
@@ -1197,8 +1199,8 @@ def _next_event(
             add(row.start, row.precision, 2, with_side(row))
     if not candidates:
         return None
-    # ties: the label text, a missing label last
-    when, _, _, label, precision = min(candidates, key=lambda c: (*c[:3], c[3] is None, c[3] or ""))
+    # a known day comes before the month or the year it falls in ("2027年 劇場版"). Ties: the label (9巻 before 10巻), a missing one last
+    *_, label, when, precision = min(candidates, key=lambda c: (*c[:3], c[3] is None, re.sub(r"\d+", lambda n: n[0].zfill(5), c[3] or "")))
     return when, precision, label
 
 

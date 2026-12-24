@@ -10,6 +10,10 @@ describe('genreLabels', () => {
     expect(genreLabels(['ハイファンタジー〔ファンタジー〕'], ['R15', '残酷な描写あり', '料理'])).toEqual(['ハイファンタジー', '料理']);
   });
 
+  it('投稿サイトの英字のジャンル・タグも、よく使われるものは出す', () => {
+    expect(genreLabels(['SF'], ['VRMMO', 'F0004-4'])).toEqual(['SF', 'VRMMO']);
+  });
+
   it('多すぎる時は先頭から limit 個', () => {
     expect(genreLabels(['Action', 'Drama', 'Comedy'], [], 2)).toEqual(['アクション', 'ドラマ']);
     expect(genreLabels([])).toEqual([]);

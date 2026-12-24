@@ -9,7 +9,7 @@ triptych のデータは、collector が4つのデータ元に問い合わせて
 | 国立国会図書館サーチ（NDL） | 文庫・漫画の新刊と近刊の探索、カタログの本、JPRO の近刊 | 検索の API（OpenSearch）と、まとめて取る API（OAI-PMH）。1秒に1回 | 6時間 | [国立国会図書館ウェブサイトのコンテンツ利用規約](https://www.ndl.go.jp/jp/sitepolicy/terms.html)、[NDL サーチの API の説明](https://ndlsearch.ndl.go.jp/help/api) |
 | openBD | ISBN で引く本の書名・出版社・発売日・書影の URL。粗い発売日の補い | API。1秒に2回まで。カタログには入れない | 6時間 | [openBD の利用規約](https://openbd.jp/terms/) |
 
-公開版は AniList としょぼいカレンダーを使わない（[anilist.md](anilist.md)、[syoboi.md](syoboi.md)）。カタログの収集器のうち `pv`・`ticket`（アニメの公式サイト）と `wikipedia`（Wikipedia 日本語版の記事の冒頭）は、AniList の作品を手がかりに取る作りなので、公開版では何も問い合わせない。
+公開版は AniList としょぼいカレンダーを使わない（[anilist.md](anilist.md)、[syoboi.md](syoboi.md)）。カタログの収集器（`backend/catalog/harvest/`）のうち、`pv`・`ticket`（アニメの公式サイトを見る）と `wikipedia`（Wikipedia 日本語版の記事の冒頭を取る）は、AniList の作品を手がかりに動くので、公開版では何も問い合わせない。
 
 ## このアプリが守っていること
 

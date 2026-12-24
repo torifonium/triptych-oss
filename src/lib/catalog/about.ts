@@ -235,6 +235,8 @@ export interface Volume {
   date: string;
   /** これから出る */
   coming: boolean;
+  /** 国立国会図書館サーチの書誌 */
+  url?: string;
 }
 
 export interface BookSeries {
@@ -274,6 +276,7 @@ function toVolumes(entries: readonly CatalogEntry[], today: string): Volume[] {
       name,
       date: formatNext({ nextDate: entry.startDate, nextPrecision: entry.startPrecision }, today)?.date ?? '',
       coming: lastDay(entry) >= today,
+      url: entry.url && isSafeHttpUrl(entry.url) ? entry.url : undefined,
     }));
 }
 

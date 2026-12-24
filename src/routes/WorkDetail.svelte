@@ -341,7 +341,7 @@
           {/if}
           <RelatedWorks works={catalogWork.related ?? []} />
           <a class="btn btn-quiet catalog-link" href={`#/catalog/${encodeURIComponent(catalogWork.id)}`}>
-            <span>ほかの期・本をカタログで見る</span>
+            <span>{catalogWork.entries.length > 1 ? 'ほかの期・本をカタログで見る' : 'カタログで見る'}</span>
           </a>
         </div>
       {/if}

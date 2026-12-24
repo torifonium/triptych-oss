@@ -176,6 +176,8 @@ describe('bookSeries', () => {
       [false, 'そら文庫', ['1巻 1/10(土)']],
     ]);
     expect(out[0].latest.externalId).toBe('18');
+    const linked = bookSeries([vol('a', '1巻', '2026-01-10', 'day'), book('b', { title: '空の宿 2', url: 'https://ndl.example/2', extra: { volumeLabel: '2巻' } })], TODAY);
+    expect(linked.flatMap((s) => s.volumes.map((v) => v.url))).toContain('https://ndl.example/2');
   });
 
   it('同じ巻の行は1つにし、日まで分かる方を残す。巻の無い本は題名', () => {

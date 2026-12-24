@@ -55,6 +55,78 @@ describe('backfillFromCatalog', () => {
     expect(d.markTried).toHaveBeenCalledWith('w1');
   });
 
+  it('Edition の参照（ncode など）の行がカタログにあれば、その作品にする（題名では探さない）', async () => {
+    const d = deps({
+      detail: vi.fn(async (id: string) => {
+        if (id !== 'narou:n1ab') throw new ApiError(404, 'x', 'work not found');
+        return { id: 'anilist:7', origin: 'novel' as const, entries: [] };
+      }),
+    });
+    await backfillFromCatalog(
+      [{ id: 'w1', title: '桜' }],
+      [
+        // 文庫の参照は棚の名前なので、行の ID にならない
+        { id: 'ln', workId: 'w1', mediaType: 'light-novel', title: '桜', sourceRefs: [{ source: 'ndl', externalId: 'novel::桜', url: '' }] },
+        { id: 'an', workId: 'w1', mediaType: 'anime', title: '桜', sourceRefs: [{ source: 'syoboi', externalId: '404', url: '' }] },
+        { id: 'web', workId: 'w1', mediaType: 'web-novel', title: '桜', sourceRefs: [{ source: 'narou', externalId: 'n1ab', url: '' }] },
+      ],
+      d,
+    );
+    expect(d.update.mock.calls).toEqual([['w1', { origin: 'novel', catalogId: 'anilist:7' }]]);
+    expect(d.detail.mock.calls.map(([id]) => id)).toEqual(['syoboi:404', 'narou:n1ab']);
+    expect(d.search).not.toHaveBeenCalled();
+  });
+
+  it('控えの ID がカタログから消えても、Edition の参照の行が残っていれば付け替える', async () => {
+    const d = deps({
+      detail: vi.fn(async (id: string) => {
+        if (id !== 'kakuyomu:1') throw new ApiError(404, 'x', 'work not found');
+        return { id, origin: null };
+      }),
+    });
+    await backfillFromCatalog(
+      [{ id: 'w1', title: '桜', catalogId: 'narou:n1ab' }],
+      [{ id: 'web', workId: 'w1', mediaType: 'web-novel', title: '桜', sourceRefs: [{ source: 'narou', externalId: 'n1ab', url: '' }, { source: 'kakuyomu', externalId: '1', url: '' }] }],
+      d,
+    );
+    expect(d.update.mock.calls).toEqual([['w1', { catalogId: 'kakuyomu:1' }]]);
+    expect(d.search).not.toHaveBeenCalled();
+  });
+
+  it('控えの ID も参照の行も無ければ、題名で探し直す（別の Mac で作り直したカタログなど）', async () => {
+    const d = deps({
+      search: vi.fn(async () => [summary('ndl:2', '桜', null)]),
+      detail: vi.fn(async (id: string) => {
+        if (id !== 'ndl:2') throw new ApiError(404, 'x', 'work not found');
+        return { id, origin: null };
+      }),
+    });
+    await backfillFromCatalog(
+      [{ id: 'w1', title: '桜', catalogId: 'ndl:1' }],
+      [{ id: 'ln', workId: 'w1', mediaType: 'light-novel', title: '桜', sourceRefs: [{ source: 'ndl', externalId: 'novel::桜', url: '' }] }],
+      d,
+    );
+    expect(d.update.mock.calls).toEqual([['w1', { catalogId: 'ndl:2' }]]);
+  });
+
+  it('題名が同じでも、同じサイトの別の Web 小説なら別の作品（結び付けない）', async () => {
+    const web = (externalId: string) => [{ id: 'web', workId: 'w1', mediaType: 'web-novel' as const, title: '桜', sourceRefs: [{ source: 'narou' as const, externalId, url: '' }] }];
+    const found = (source: string) =>
+      deps({
+        search: vi.fn(async () => [summary('hit', '桜', null)]),
+        detail: vi.fn(async (id: string) => {
+          if (id !== 'hit') throw new ApiError(404, 'x', 'work not found');
+          return { id, origin: null, entries: [{ source }] };
+        }) as never,
+      });
+    const other = found('narou');
+    expect(await backfillFromCatalog([{ id: 'w1', title: '桜' }], web('n1ab'), other)).toEqual({ works: 0, covers: 0 });
+    expect(other.markTried).toHaveBeenCalledWith('w1');
+    const book = found('ndl'); // 書籍版だけがカタログにある
+    await backfillFromCatalog([{ id: 'w1', title: '桜' }], web('n1ab'), book);
+    expect(book.update.mock.calls).toEqual([['w1', { catalogId: 'hit' }]]);
+  });
+
   it('カタログのまとめ直しで ID や原作の媒体が変わった作品は、今のものに合わせる（題名では探さない）', async () => {
     const d = deps({ detail: vi.fn(async () => ({ id: 'anilist:175', origin: 'manga' as const })) });
     const result = await backfillFromCatalog(
@@ -72,6 +144,7 @@ describe('backfillFromCatalog', () => {
 
   it('カタログから消えた作品は飛ばして、次の作品へ進む', async () => {
     const d = deps({
+      search: vi.fn(async () => []),
       detail: vi.fn(async (id: string) => {
         if (id === 'gone') throw new ApiError(404, 'x', 'work not found');
         return { id, origin: 'novel' as const };

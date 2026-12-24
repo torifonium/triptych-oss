@@ -1098,6 +1098,7 @@ def test_upcoming_books_sort_and_show_the_next_book_not_the_next_episode(catalog
         ("空の宿", "空の宿 巻116", {"series": "空の宿", "volume": "巻116"}, "116巻"),
         ("空の宿", "空の宿(5)(完)", {"via": "jpro", "jpro": {"title": "空の宿(5)(完)", "volume": "(5)"}}, "5巻（完結）"),
         ("空の宿", "空の宿 10", {}, "10巻"),
+        ("空の宿", "空の宿と百の客 13", {"series": "空の宿と百の客", "volume": "13"}, "空の宿と百の客 13巻"),
         ("空の宿", "空の宿", {}, ""),  # nothing to add to the title
         ("空の宿", "空の宿 短編集", {}, "短編集"),
     ],

@@ -429,7 +429,8 @@ def after_title(title: str, head: str) -> str:
             return title
         at += 1
     rest = text[at:]
-    if at and re.match(r"[A-Za-z]{2}", text[at - 1:at + 1]):  # "BLEACHER" is not "BLEACH" and "ER"
+    # "BLEACHER" is not "BLEACH" and "ER", "どろろと百鬼丸伝" not "どろろ" and "と百鬼丸伝"
+    if at and re.match(r"[A-Za-z]{2}|\w[がのをにはともでへや]", text[at - 1:at + 1]):
         return title
     rest = rest.lstrip(" :~\u301c\uff5e-\u2010\u2013\u2014\u30fb!?\u3001\u3002,.\u2605\u2606\u266a\u25b3").rstrip(" ~\u301c-")
     return rest[1:-1] if re.fullmatch(r"\([^()]*\)", rest) else rest
