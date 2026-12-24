@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  coverInitial,
   coverSrcset,
   coverUrlOf,
   editionCover,
@@ -162,6 +163,21 @@ describe('fallbackCoverText', () => {
 
   it('空の題名でも何か出す', () => {
     expect(fallbackCoverText('  ', 'anime')).toEqual({ title: '—', media: 'ANIME' });
+  });
+});
+
+describe('coverInitial', () => {
+  it('かっこと記号を飛ばして、題名の最初の字を出す', () => {
+    expect(coverInitial('「オタクはキモいから無理」と恋人に')).toBe('オ');
+    expect(coverInitial('【推しの子】')).toBe('推');
+    expect(coverInitial('+ チック姉さん')).toBe('チ');
+    expect(coverInitial(' 2.5次元の誘惑')).toBe('2');
+    expect(coverInitial('𠮷野家')).toBe('𠮷');
+  });
+
+  it('字の無い題名は頭の記号のまま', () => {
+    expect(coverInitial('!?')).toBe('!');
+    expect(coverInitial('')).toBe('');
   });
 });
 

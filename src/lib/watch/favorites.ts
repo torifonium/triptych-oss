@@ -46,7 +46,6 @@ function nextOfFilm(item: WatchItem, today: string): Next {
 }
 
 function nextOfWatch(item: WatchItem, today: string): Next | null {
-  if (item.film) return nextOfFilm(item, today);
   const clear = item.reminders.find((r) => r.kind === 'clear');
   if (clear?.state === 'due') return { label: '連続録画を消す', when: null, days: 0 };
   if (clear?.state === 'done') return null;
@@ -79,13 +78,14 @@ function nextOfWatch(item: WatchItem, today: string): Next | null {
   return first ? null : { label: '放送日はまだ未定', when: null, days: null };
 }
 
-/** today は放送日（朝5時区切り）。日数の少ない順、未定は最後。 */
+/** today は放送日（朝5時区切り）、date は日付（0時区切り。本・Web・映画はこちらで数える）。日数の少ない順、未定は最後。 */
 export function favorites(
   watch: readonly WatchItem[],
   editions: readonly Edition[],
   releases: readonly Release[],
   works: readonly Work[],
   today: string,
+  date = today,
 ): Favorite[] {
   const out: Favorite[] = [];
   const add = (base: Pick<Favorite, 'id' | 'title' | 'cover' | 'href'>, next: Next | null) => {
@@ -94,7 +94,7 @@ export function favorites(
 
   for (const item of watch) {
     const href = item.clusterId ? `#/catalog/${encodeURIComponent(item.clusterId)}` : '#/season';
-    add({ id: item.entryId, title: item.title, cover: item.cover, href }, nextOfWatch(item, today));
+    add({ id: item.entryId, title: item.title, cover: item.cover, href }, item.film ? nextOfFilm(item, date) : nextOfWatch(item, today));
   }
 
   const watched = new Set(watch.map((item) => item.entryId));
@@ -108,17 +108,18 @@ export function favorites(
       cover: edition.coverUrl ?? null,
       href: `#/work/${encodeURIComponent(edition.workId)}?edition=${encodeURIComponent(edition.id)}`,
     };
-    const release = coming.find((r) => r.editionId === edition.id);
+    const day = edition.mediaType === 'anime' ? today : date;
+    const release = coming.find((r) => r.editionId === edition.id && r.date >= day);
     if (release) {
       const badge = releaseEpisodeBadge(release, edition);
       add(base, {
         label: badge?.text ?? displayReleaseLabel(release),
         note: badge?.note ?? null,
         when: at(release.date, release.time),
-        days: diffDaysYmd(release.date, today),
+        days: diffDaysYmd(release.date, day),
       });
     } else if (edition.mediaType === 'anime' && !releases.some((r) => r.editionId === edition.id)) {
-      // 印を付けた直後。放送日は次の同期で入るので、押した反応だけ先に見せる
+      // 印を付けた直後と、取りに行けなかった時。押した反応だけ先に見せる
       add(base, { label: '日付は次の更新で入ります', when: null, days: null });
     }
   }

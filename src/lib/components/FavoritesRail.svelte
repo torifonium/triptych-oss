@@ -1,6 +1,7 @@
 <script lang="ts">
   // PC の右に常に出す「お気に入り」。絶対見る＋見ている・読んでいるの、次の予定まであと何日か。行を押すと作品の画面へ
   import { liveQuery } from 'dexie';
+  import { todayJst } from '../dates';
   import type { Edition, Release, Work } from '../db/schema';
   import { listEditions, listReleases, listWorks } from '../db/store';
   import { subscribeFeatures } from '../features';
@@ -10,7 +11,7 @@
   import { broadcastDayJst } from './onair';
   import RelatedFilms from './RelatedFilms.svelte';
 
-  /** 1分ごとに進む時計（朝5時で日数を進める） */
+  /** 1分ごとに進む時計（アニメは朝5時、本と映画は0時で日数を進める） */
   let { now }: { now: Date } = $props();
 
   // 印や同期の変更がその場で出るよう、Library は変わるたびに読み直す
@@ -25,7 +26,7 @@
 
   let anilist = $state(true);
   $effect(() => subscribeFeatures((f) => (anilist = f.anilist)));
-  const rows = $derived(favorites(watchState.items, ...library, broadcastDayJst(now)));
+  const rows = $derived(favorites(watchState.items, ...library, broadcastDayJst(now), todayJst(now)));
 </script>
 
 <aside class="rail" aria-labelledby="favorites-head">

@@ -1,5 +1,6 @@
 <script lang="ts">
-  // カレンダーの升目に並べる極小の表紙（幅は親に合わせ、--mini-w があればその幅）。画像が無い時は生成りの面に題名の1字目。
+  // カレンダーの升目に並べる極小の表紙（幅は親に合わせ、--mini-w があればその幅）。画像が無い時は生成りの面に題名の1字。
+  import { coverInitial } from './cover';
   import { isSafeHttpUrl } from './release-view';
 
   let { src, title }: { src?: string | null; title: string } = $props();
@@ -7,7 +8,7 @@
   let failedSrc = $state<string | undefined>();
 
   const url = $derived(src && isSafeHttpUrl(src) && failedSrc !== src ? src : undefined);
-  const initial = $derived([...title.trim()][0] ?? '');
+  const initial = $derived(coverInitial(title));
 </script>
 
 <span class="mini" aria-hidden="true">

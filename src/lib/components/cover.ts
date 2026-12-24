@@ -134,6 +134,9 @@ const SUBTITLE_DELIMITER = /[\s~〜～\-‐–—―:：「『【〈《（(［[]
 const FALLBACK_MAX_CHARS = 12;
 const FALLBACK_MIN_HEAD = 3;
 
+/** 1 字だけの表紙に出す字。かっこや記号は飛ばす（記号だけの題名は頭の字のまま）。 */
+export const coverInitial = (title: string): string => title.match(/[\p{L}\p{N}]/u)?.[0] ?? [...title.trim()][0] ?? '';
+
 /** 文字の表紙に組む題名（副題を落とし、長ければ 12 字で切る）と媒体名。 */
 export function fallbackCoverText(title: string, mediaType?: MediaType): { title: string; media: string } {
   const text = title.trim();

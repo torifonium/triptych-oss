@@ -2,7 +2,7 @@
   // 表紙。比率 2:3。画像が無い・読み込めない時は題名を縦に組んだ「文字の表紙」に代える。
   import type { Snippet } from 'svelte';
   import type { MediaType } from '../db/schema';
-  import { COVER_WIDTH, coverSrcset, fallbackCoverText, sizedCoverUrl, type CoverSize } from './cover';
+  import { COVER_WIDTH, coverInitial, coverSrcset, fallbackCoverText, sizedCoverUrl, type CoverSize } from './cover';
   import OnAirLamp from './OnAirLamp.svelte';
   import { isSafeHttpUrl } from './release-view';
 
@@ -48,8 +48,8 @@
   {:else}
     <div class="paper" role="img" aria-label={title}>
       {#if size !== 'xs'}<span class="mark" aria-hidden="true"></span>{/if}
-      <!-- xs（28px）は縦組みが何列にも折れて読めないので、頭の1字だけを大きく -->
-      <span class="paper-title" aria-hidden="true">{size === 'xs' ? [...text.title][0] : text.title}</span>
+      <!-- xs（28px）は縦組みが何列にも折れて読めないので、1字だけを大きく -->
+      <span class="paper-title" aria-hidden="true">{size === 'xs' ? coverInitial(text.title) : text.title}</span>
       {#if text.media && size !== 'xs'}<span class="mono paper-media" aria-hidden="true">{text.media}</span>{/if}
     </div>
   {/if}

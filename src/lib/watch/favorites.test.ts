@@ -91,4 +91,20 @@ describe('favorites: 見ている・読んでいる', () => {
       ['fresh', '日付は次の更新で入ります', null, null],
     ]);
   });
+
+  it('0時〜5時は、アニメは放送日（前の日）、本と映画は日付で数える', () => {
+    const rows = favorites(
+      [watch({ title: '映画', film: true, releaseDate: '2026-12-16' })],
+      [edition('book', { mediaType: 'manga' }), edition('out', { mediaType: 'light-novel' }), edition('show')],
+      [release('book', '2026-12-16', { kind: 'volume', label: '3' }), release('out', TODAY, { kind: 'volume', label: '1' }), release('show', TODAY)],
+      [],
+      TODAY,
+      '2026-12-15',
+    );
+    expect(rows.map((r) => [r.title, r.days])).toEqual([
+      ['show', 0],
+      ['映画', 1],
+      ['book', 1],
+    ]);
+  });
 });
