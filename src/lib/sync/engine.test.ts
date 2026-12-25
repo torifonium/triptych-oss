@@ -494,6 +494,8 @@ describe('errorMessage', () => {
     expect(errorMessage(new ApiError(502, '/api/ndl/series: 502'))).toBe('相手先が応答しませんでした（502）');
     expect(errorMessage(new ApiError(429, '/api/ndl/series: 429'))).toBe('問い合わせが多すぎます（429）');
     expect(errorMessage(new ApiError(500, '/x: 500'))).toBe('相手先でエラーが起きました（500）');
+    // 403 を返すのは、トークンの無いほかの機器を断る collector だけ（backend/app.py）
+    expect(errorMessage(new ApiError(403, '/api/ndl/series: 403'))).toBe('トークンが要ります（403）');
     expect(errorMessage(new TypeError('Failed to fetch'))).toBe('collector に接続できませんでした');
     expect(errorMessage(new Error('壊れた日付'))).toBe('壊れた日付');
   });

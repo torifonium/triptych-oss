@@ -807,7 +807,7 @@ async function skipInvalidDate(fn: () => Promise<unknown>): Promise<void> {
 // collector の状態コードを、Home・設定に出す言葉にする（相手先の多くは一時的な障害）
 const API_STATUS_WORDS: Record<number, string> = {
   401: 'トークンが違います',
-  403: '断られました',
+  403: 'トークンが要ります',
   404: '見つかりませんでした',
   429: '問い合わせが多すぎます',
   502: '相手先が応答しませんでした',
