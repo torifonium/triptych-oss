@@ -144,7 +144,7 @@ export interface CatalogQuery {
 
 export type CatalogEventKind = 'anime' | 'book';
 /** episode は放送中のアニメの次の話（label は「第3話」）。 */
-export type CatalogEventType = 'episode' | 'season-start' | 'movie' | 'release';
+export type CatalogEventType = 'episode' | 'season-start' | 'movie' | 'release' | 'special' | 'tv-film' | 'stream-run';
 
 export interface CatalogEvent {
   clusterId: string;
@@ -160,6 +160,10 @@ export interface CatalogEvent {
   popularity?: number | null;
   /** 取得した次の話のあと、同じ枠で毎週あると見込んだ話（放送休止などでずれることがある）。 */
   estimated?: boolean;
+  /** 一挙配信と、カタログに作品が無い特番の、番組のページ。 */
+  url?: string | null;
+  /** event = stream-run の時、見るのにチケットか会員登録が要るか。 */
+  paid?: boolean;
   /** event = episode の時の話数と全話数（古い collector は返さない）。 */
   episode?: number | null;
   total?: number | null;

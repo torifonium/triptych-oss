@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 1日分の段（番組 → 発売 → Web、見出しに分類の印）。各段は Library の行が先、カタログの出来事（5件＋「ほか n 件」）が後。
+  // 1日分の段（番組 → 映画 → 配信 → 発売 → Web、見出しに分類の印）。各段は Library の行が先、カタログの出来事（5件＋「ほか n 件」）が後。
   import type { Snippet } from 'svelte';
   import type { CatalogEvent } from '../catalog/types';
   import type { Release } from '../db/schema';

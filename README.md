@@ -1,8 +1,8 @@
 # triptych
 
-A personal, local-first PWA that treats a story's web novel, books, manga and anime as one work and tracks their release dates in one place. It runs on your own machine: your list stays in your browser, and a small local server fetches public data from Japanese sources (Shōsetsuka ni Narō, Kakuyomu, the National Diet Library and openBD). Anime schedules are entered by hand in this public version. The app and its docs are in Japanese.
+A personal, local-first PWA that treats a story's web novel, books, manga and anime as one work and tracks their release dates in one place. It runs on your own machine: your list stays in your browser, and a small local server fetches public data from Japanese sources (Shōsetsuka ni Narō, Kakuyomu, the National Diet Library, openBD and Niconico Live). Anime schedules are entered by hand in this public version, except for the runs of episodes on Niconico Live. The app and its docs are in Japanese.
 
-小説・漫画・アニメを1つの「作品」として結び、Web 小説の更新と紙の本の発売日を集めて追いかける、個人用の PWA（ブラウザで開き、ホーム画面にも置けるウェブアプリ）。アニメの放送・配信の予定は、公開版では手で入れる。
+小説・漫画・アニメを1つの「作品」として結び、Web 小説の更新と紙の本の発売日を集めて追いかける、個人用の PWA（ブラウザで開き、ホーム画面にも置けるウェブアプリ）。アニメの放送・配信の予定は、公開版では手で入れる（ニコニコ生放送の一挙放送だけは自動で集める）。
 
 ## できること
 
@@ -12,7 +12,7 @@ A personal, local-first PWA that treats a story's web novel, books, manga and an
 | 印 | 版ごとに「見ている」（アニメ）・「読んでいる」（文庫・漫画・Web 小説）・「気になる」を付ける。印はカタログの作品からも1回押すだけで付く |
 | 同期 | 印の付いた版（と中断中の版）について、Web 小説の話数と更新日（小説家になろう・カクヨム）、文庫・漫画の新刊と近刊（国立国会図書館サーチ・openBD）を取り、新しく見つかった予定を Home に出す |
 | 予定を手で入れる | 版の画面の予定の欄で、話・放送開始・配信開始・巻を日付と時刻つきで足す。アニメの予定はこれで入れる |
-| カレンダー | 発売日・放送・配信の予定を週と月の升目で見る。Library の外のカタログの本の発売を重ねることもできる。週表示は、今日からか、日曜・月曜に固定かを選べる |
+| カレンダー | 発売日・放送・配信の予定を週と月の升目で見る。Library の外のカタログの本の発売と、ニコニコ生放送のアニメの一挙放送を重ねることもできる。一挙放送は、ふだんは無料のものだけを出し、設定で有料のもの（ネットチケットやチャンネル会員が要るもの）も出せる。週表示は、今日からか、日曜・月曜に固定かを選べる |
 | Library | 登録した作品の一覧。状態（印のほか、中断・完了など）と媒体で絞り込む。作品を手で作ることもできる |
 | 検索 | 小説家になろう・カクヨム・国立国会図書館サーチを同時に引く。なろうやカクヨムの作品の URL、ISBN を入れると、その1作を直接引く |
 | カタログ | 手元の DB に作る作品の一覧（なろう・カクヨムの上位の作品、国立国会図書館サーチの新刊と近刊）。作品を開くと、作者の紹介文（なろう・カクヨム）・作者・出版社・ジャンルと、本の巻ごとの発売日が出る（紹介などは、Library に入れたあとの作品の画面にも出る）。探して印を付ける |

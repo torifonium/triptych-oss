@@ -192,18 +192,21 @@ def test_an_anime_event_has_every_field(events_catalog, client):
         "episode": None,
         "total": None,
         "estimated": False,
+        "url": None,
+        "paid": False,
     }
 
 
-def test_anime_events_are_tv_tv_short_ona_and_movie_only(events_catalog, client):
+def test_anime_events_are_tv_tv_short_ona_movie_and_special_only(events_catalog, client):
     items = anime_items(client)
-    assert {item["entryId"] for item in items} == {"anilist:11", "anilist:12", "anilist:21", "anilist:31", "anilist:43"}
-    assert {"anilist:13", "anilist:14", "anilist:15", "anilist:16"}.isdisjoint(item["entryId"] for item in items)
+    assert {item["entryId"] for item in items} == {"anilist:11", "anilist:12", "anilist:14", "anilist:21", "anilist:31", "anilist:43"}
+    assert {"anilist:13", "anilist:15", "anilist:16"}.isdisjoint(item["entryId"] for item in items)
 
 
 def test_a_movie_is_a_movie_event_and_the_others_season_starts(events_catalog, client):
     events = {item["entryId"]: (item["event"], item["label"]) for item in anime_items(client)}
     assert events["anilist:12"] == ("movie", "公開")
+    assert events["anilist:14"] == ("special", "薬屋のひとりごと 特別編")  # its own name: the title is the work's
     assert events["anilist:11"] == ("season-start", "第3期 放送開始")
     assert events["anilist:21"] == ("season-start", "第2期 放送開始")  # 'Season２' (full-width) in the entry title
     assert events["anilist:31"] == ("season-start", "放送開始")
@@ -256,6 +259,8 @@ def test_a_book_event_has_every_field(events_catalog, client):
         "episode": None,
         "total": None,
         "estimated": False,
+        "url": None,
+        "paid": False,
     }
 
 
@@ -389,6 +394,8 @@ def test_an_episode_event_has_every_field(episodes_catalog, client):
         "episode": 5,
         "total": None,
         "estimated": False,
+        "url": None,
+        "paid": False,
     }
     assert items["anilist:801"]["cover"] == "https://img/e801.jpg"
 
@@ -481,7 +488,7 @@ def test_the_first_episode_of_a_new_series_is_not_listed_twice(episodes_catalog,
 def test_the_other_events_have_no_time(episodes_catalog, client):
     items = get(client, **OCT)["items"]
     assert items and all(item["time"] is None for item in items if item["event"] != "episode")
-    assert {item["event"] for item in items} == {"season-start", "movie", "release", "episode"}
+    assert {item["event"] for item in items} == {"season-start", "movie", "release", "episode", "special"}
 
 
 def test_episodes_belong_to_the_anime_kind(episodes_catalog, client):
@@ -500,6 +507,7 @@ def test_events_with_a_time_come_first_within_a_day(episodes_catalog, client):
         ("2026-10-02", "anime", "anilist:21"),
         ("2026-10-02", "anime", "anilist:31"),
         ("2026-10-02", "book", "ndl:9784000000201"),
+        ("2026-10-03", "anime", "anilist:14"),
         ("2026-10-05", "anime", "anilist:43"),
         ("2026-10-09", "book", "ndl:9784000000204"),
         ("2026-10-10", "anime", "anilist:701"),  # 23:30 before the book of a more popular work (no time)
@@ -556,6 +564,7 @@ def test_events_are_ordered_by_date_then_popularity_then_cluster(events_catalog,
         ("2026-10-02", "anime", "anilist:21"),  # 70000: cluster anilist:2 before anilist:3
         ("2026-10-02", "anime", "anilist:31"),
         ("2026-10-02", "book", "ndl:9784000000201"),  # 500
+        ("2026-10-03", "anime", "anilist:14"),
         ("2026-10-05", "anime", "anilist:43"),
         ("2026-10-09", "book", "ndl:9784000000204"),
         ("2026-10-10", "book", "ndl:9784000000014"),
@@ -583,7 +592,7 @@ def test_the_limit_keeps_the_front_of_the_period_after_merging_both_kinds(events
     body = get(client, **OCT)
     assert body["truncated"] is True
     assert [(item["date"], item["kind"]) for item in body["items"]] == [
-        ("2026-10-02", "anime"), ("2026-10-02", "anime"), ("2026-10-02", "anime"), ("2026-10-02", "book"), ("2026-10-05", "anime"),
+        ("2026-10-02", "anime"), ("2026-10-02", "anime"), ("2026-10-02", "anime"), ("2026-10-02", "book"), ("2026-10-03", "anime"),
     ]
 
 
@@ -693,3 +702,79 @@ def test_episode_events_carry_the_number_and_the_total(episodes_catalog, client)
 def test_non_episode_events_have_no_episode_numbers(events_catalog, client):
     starts = [i for i in anime_items(client, **OCT) if i["event"] == "season-start"]
     assert starts and all(i["episode"] is None and i["total"] is None for i in starts)
+
+
+# -- one-off TV programmes (tv_specials) ------------------------------------------------------
+
+
+def add_tv(conn: Any, ident: str, entry: str | None, kind: str, title: str, label: str, date: str, time: str, *, paid: int = 0) -> None:
+    conn.execute(
+        "INSERT INTO tv_specials (id, entry_id, kind, title, label, date, time, channels, url, paid, found_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, 'TOKYO MX・BS11', 'https://example.com/p', ?, '2026-09-30T00:00:00+00:00')",
+        (ident, entry, kind, title, label, date, time, paid),
+    )
+
+
+@pytest.fixture
+def tv_catalog(catalog_path: Path) -> Path:
+    conn = db.connect(catalog_path)
+    tv = lambda ext, title: anime(ext, title, "2026-10-01", "TV", source="syoboi", precision="month")  # noqa: E731
+    add_work(conn, "anilist:1", "海の宿", [anime("1", "海の宿 第2期", "2026-10-09"), tv("901", "海の宿(第2期)")], popularity=100)
+    add_work(conn, "anilist:2", "空の宿", [anime("2", "空の宿", "2026-10-10", cover="https://img/sky.jpg"), tv("902", "空の宿")], popularity=90)
+    conn.execute("INSERT INTO links (a_id, b_id, method, confidence) VALUES ('anilist:2', 'syoboi:902', 'title-year', 0.95)")
+    add_work(conn, "anilist:3", "山の宿", [anime("3", "山の宿 月夜の章", "2026-10-31", None)], popularity=80)
+    add_work(conn, "syoboi:903", "月夜の章", [tv("903", "月夜の章")])  # not linked: another title
+    add_work(conn, "anilist:4", "川の宿", [anime("4", "川の宿", "2026-10-01", "ONA"), tv("904", "川の宿")], popularity=70)
+    add_work(conn, "anilist:5", "谷の宿", [E("syoboi", "905", "anime", "劇場版 谷の宿 冬", format="映画")], popularity=60)
+    with conn:
+        add_tv(conn, "syoboi:1", "syoboi:901", "first", "海の宿(第2期)", "テレビ放送開始", "2026-10-10", "00:30")
+        add_tv(conn, "syoboi:8", "syoboi:902", "special", "空の宿", "放送直前特番", "2026-10-09", "21:00")  # about the show, not its start
+        add_tv(conn, "syoboi:2", "syoboi:902", "run", "空の宿", "第1〜7話 一挙放送", "2026-10-10", "18:00")
+        add_tv(conn, "syoboi:3", "syoboi:903", "special", "月夜の章♪", "スペシャル", "2026-10-31", "21:00")
+        add_tv(conn, "syoboi:4", "syoboi:904", "first", "川の宿", "テレビ放送開始", "2026-10-07", "23:00")
+        add_tv(conn, "syoboi:5", "syoboi:905", "film", "劇場版 谷の宿 冬", "テレビ放送", "2026-10-20", "20:54")
+        add_tv(conn, "manual:6", None, "special", "町の宿", "1時間スペシャル", "2026-10-21", "08:00")
+        add_tv(conn, "syoboi:7", "syoboi:902", "special", "空の宿", "11月の特番", "2026-11-01", "08:00")
+    conn.close()
+    return catalog_path
+
+
+def test_tv_programmes_join_the_start_of_their_work_or_stand_alone(tv_catalog, client):
+    body = get(client, **OCT)
+    assert [(i["date"], i["time"], i["event"], i["title"], i["label"]) for i in body["items"]] == [
+        ("2026-10-01", None, "season-start", "川の宿", "放送開始"),  # the stream, a week before the TV
+        ("2026-10-07", "23:00", "season-start", "川の宿", "テレビ放送開始（TOKYO MX・BS11）"),
+        ("2026-10-09", "21:00", "special", "空の宿", "放送直前特番（TOKYO MX・BS11）"),
+        ("2026-10-10", "00:30", "season-start", "海の宿", "第2期 放送開始（TOKYO MX・BS11）"),  # one line: the day before by the broadcast day
+        ("2026-10-10", "18:00", "special", "空の宿", "放送開始・第1〜7話 一挙放送（TOKYO MX・BS11）"),
+        ("2026-10-20", "20:54", "tv-film", "劇場版 谷の宿 冬", "テレビ放送（TOKYO MX・BS11）"),  # the film's own title, not the series'
+        ("2026-10-21", "08:00", "special", "町の宿", "1時間スペシャル（TOKYO MX・BS11）"),
+        ("2026-10-31", "21:00", "special", "山の宿", "山の宿 月夜の章（TOKYO MX・BS11）"),  # a row without a format
+    ]
+    by_title = {i["title"]: i for i in body["items"]}
+    assert (by_title["空の宿"]["entryId"], by_title["海の宿"]["entryId"]) == ("syoboi:902", "anilist:1")
+    assert (by_title["町の宿"]["clusterId"], by_title["町の宿"]["url"]) == ("tv:manual:6", "https://example.com/p")
+    assert by_title["空の宿"]["url"] is None
+    assert {i["cover"] for i in body["items"] if i["entryId"] == "syoboi:902"} == {"https://img/sky.jpg"}  # the art of the AniList row it is linked to
+
+
+def test_a_run_on_the_net_stands_alone_with_its_page_and_whether_it_costs(tv_catalog, client):
+    conn = db.connect(tv_catalog)
+    with conn:
+        add_tv(conn, "nicolive:lv1", "syoboi:902", "stream", "空の宿 第1期", "第1〜12話 一挙放送", "2026-10-10", "12:00", paid=1)
+        add_tv(conn, "nicolive:lv2", None, "stream", "里の宿", "第1〜12話 一挙放送", "2026-10-11", "12:00")
+    conn.close()
+    runs = {i["title"]: i for i in get(client, **OCT)["items"] if i["event"] == "stream-run"}
+    assert runs["空の宿 第1期"]["entryId"] == "nicolive:lv1"  # not the work's: the calendar would leave it out when the library has the work
+    assert {t: (i["clusterId"], i["url"], i["paid"]) for t, i in runs.items()} == {
+        "空の宿 第1期": ("anilist:2", "https://example.com/p", True),
+        "里の宿": ("tv:nicolive:lv2", "https://example.com/p", False),
+    }
+
+
+def test_a_catalog_built_before_the_table_has_no_tv_programmes(tv_catalog, client):
+    conn = db.connect(tv_catalog)
+    conn.execute("DROP TABLE tv_specials")
+    conn.commit()
+    conn.close()
+    assert {i["title"] for i in get(client, **OCT)["items"]} == {"海の宿", "空の宿", "山の宿", "川の宿"}

@@ -25,6 +25,8 @@ export interface Preferences {
   weekStart: WeekStart;
   /** カレンダーの週表示の始まり。 */
   weekViewStart: WeekViewStart;
+  /** カレンダーに有料の一挙配信も出すか（既定は無料のものだけ）。 */
+  paidStreams: boolean;
 }
 
 export type PreferenceName = keyof Preferences;
@@ -46,6 +48,7 @@ export const PREF_DEFAULTS: Readonly<Preferences> = Object.freeze({
   timeNotation: 'late-night',
   weekStart: 'sun',
   weekViewStart: 'today',
+  paidStreams: false,
 });
 
 export function prefKey(name: PreferenceName): string {
@@ -75,6 +78,7 @@ const PARSERS: { [K in PreferenceName]: (raw: unknown) => Preferences[K] | undef
   timeNotation: (raw) => (TIME_NOTATIONS as readonly unknown[]).includes(raw) ? (raw as TimeNotation) : undefined,
   weekStart: (raw) => (WEEK_STARTS as readonly unknown[]).includes(raw) ? (raw as WeekStart) : undefined,
   weekViewStart: (raw) => (WEEK_VIEW_STARTS as readonly unknown[]).includes(raw) ? (raw as WeekViewStart) : undefined,
+  paidStreams: (raw) => (typeof raw === 'boolean' ? raw : undefined),
 };
 
 const NAMES = Object.keys(PARSERS) as PreferenceName[];

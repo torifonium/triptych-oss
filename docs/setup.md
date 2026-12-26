@@ -188,6 +188,11 @@ scripts/launchd.sh restart
 - CATALOG タブの「人気」の並びと、作品の題名の整え方が変わった。前に作ったカタログには、上の `link` を1回走らせると入る
 - API の一覧のページ（`/docs`・`/openapi.json`）は出なくなった。triptych をほかのページの枠（iframe）の中に出すこともできない
 
+2026-12-26 の版で変わったこと:
+
+- カレンダーに「配信」の段が増え、ニコニコ生放送のアニメの一挙放送が出る。次の週1の更新で入る。すぐ入れるなら `.venv/bin/python -m backend.catalog build --source nicolive` を走らせる
+- 出るのは無料の番組だけ。ネットチケットやチャンネル会員が要る番組も出すなら、設定（SETTINGS）の「有料の一挙配信も出す」をオンにする
+
 ## テスト
 
 画面のテスト（vitest）:

@@ -188,6 +188,8 @@ const CATALOG_SOURCE_LABELS: Record<string, string> = {
   jpro: 'うち JPRO 近刊',
   pv: 'PV・紹介文（公式サイト）',
   ticket: '映画の前売り券',
+  special: 'テレビの特番・ABEMA の一挙',
+  nicolive: 'ニコニコの一挙放送',
   wikipedia: 'Wikipedia',
 };
 
@@ -239,7 +241,7 @@ export const DATA_SOURCES: readonly DataSource[] = [
     note: 'アニメ・原作の作品情報、放送予定、アニメ化検知',
     feature: 'anilist',
   },
-  { name: 'しょぼいカレンダー', url: 'https://cal.syoboi.jp/', note: '放送局・配信の予定、スタッフ・声優・主題歌・各話の題名', feature: 'syoboi' },
+  { name: 'しょぼいカレンダー', url: 'https://cal.syoboi.jp/', note: '放送局・配信の予定、テレビの特番と ABEMA の一挙、スタッフ・声優・主題歌・各話の題名', feature: 'syoboi' },
   {
     name: '国立国会図書館サーチ（NDL Search）',
     url: 'https://ndlsearch.ndl.go.jp/',
@@ -248,6 +250,7 @@ export const DATA_SOURCES: readonly DataSource[] = [
   { name: '小説家になろう', url: 'https://syosetu.com/', note: 'Web 小説の更新・作者の紹介文' },
   { name: 'カクヨム', url: 'https://kakuyomu.jp/', note: 'Web 小説の更新・作者の紹介文' },
   { name: 'openBD', url: 'https://openbd.jp/', note: '書誌情報' },
+  { name: 'ニコニコ生放送', url: 'https://live.nicovideo.jp/', note: '一挙放送の予定' },
   {
     name: 'Wikipedia 日本語版',
     url: 'https://ja.wikipedia.org/',

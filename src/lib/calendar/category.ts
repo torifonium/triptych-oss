@@ -4,14 +4,15 @@ import type { CatalogEvent } from '../catalog/types';
 import type { Edition, MediaType, Release } from '../db/schema';
 import { eventEpisodeBadge, releaseEpisodeBadge, type EpisodeBadge } from '../components/episode';
 import { timeMinutes } from '../components/release-view';
+import { isSpecial, isStream } from './catalog-overlay';
 import { MEDIA_FILTERS, mediaFilterOf, type MediaFilter } from './view';
 
-export type DayCategory = 'program' | 'film' | 'release' | 'web';
+export type DayCategory = 'program' | 'film' | 'stream' | 'release' | 'web';
 
-/** 段の並び（番組 → 映画 → 発売 → Web）。 */
-export const DAY_CATEGORIES: readonly DayCategory[] = ['program', 'film', 'release', 'web'];
+/** 段の並び（番組 → 映画 → 配信 → 発売 → Web）。 */
+export const DAY_CATEGORIES: readonly DayCategory[] = ['program', 'film', 'stream', 'release', 'web'];
 
-export const CATEGORY_LABELS: Record<DayCategory, string> = { program: '番組', film: '映画', release: '発売', web: 'Web' };
+export const CATEGORY_LABELS: Record<DayCategory, string> = { program: '番組', film: '映画', stream: '配信', release: '発売', web: 'Web' };
 
 export type CategoryCounts = Record<DayCategory, number>;
 
@@ -40,9 +41,10 @@ const FILM_REMINDERS: ReadonlySet<string> = new Set(['ticket', 'ticket-last', 's
 /** 知らせの分類: 前売り券・座席の予約・公開は映画、録画の予約は番組。 */
 export const reminderCategory = (reminder: { kind: string }): DayCategory => (FILM_REMINDERS.has(reminder.kind) ? 'film' : 'program');
 
-/** カタログの出来事の分類: アニメの映画の公開 → 映画、ほかのアニメ → 番組、本 → 発売。 */
+/** カタログの出来事の分類: アニメの映画の公開 → 映画、一挙配信 → 配信、ほかのアニメ → 番組、本 → 発売。 */
 export function eventCategory(event: Pick<CatalogEvent, 'kind'> & Partial<Pick<CatalogEvent, 'event'>>): DayCategory {
   if (event.kind !== 'anime') return 'release';
+  if (isStream(event)) return 'stream';
   return event.event === 'movie' ? 'film' : 'program';
 }
 
@@ -54,7 +56,7 @@ export interface DaySection<R, E, R_ = never> {
   category: DayCategory;
   /** Library の予定（入力の並びのまま）。 */
   releases: R[];
-  /** カタログの出来事（番組は終わりの近い順 → 時刻順、発売は人気順）。 */
+  /** カタログの出来事（番組は特番 → 終わりの近い順 → 時刻順、映画・配信・発売は人気順）。 */
   events: E[];
   /** 知らせ（番組の段は録画の予約、映画の段は前売り券・座席・公開）。 */
   reminders: R_[];
@@ -90,7 +92,7 @@ function byPopularity<E extends Pick<CatalogEvent, 'popularity'>>(list: readonly
 }
 
 /**
- * 1日分（リストでは1か月分）を段に分ける。番組 → 映画 → 発売 → Web の順で、空の段は出さない。
+ * 1日分（リストでは1か月分）を段に分ける。番組 → 映画 → 配信 → 発売 → Web の順で、空の段は出さない。
  * Library の並びは保つ（呼ぶ側で日付・時刻順にしてある）。
  */
 export function daySections<
@@ -106,6 +108,7 @@ export function daySections<
   const buckets: Record<DayCategory, { releases: R[]; events: E[] }> = {
     program: { releases: [], events: [] },
     film: { releases: [], events: [] },
+    stream: { releases: [], events: [] },
     release: { releases: [], events: [] },
     web: { releases: [], events: [] },
   };
@@ -118,7 +121,11 @@ export function daySections<
     const own = reminders.filter((r) => reminderCategory(r) === category);
     const count = bucket.releases.length + bucket.events.length + own.length;
     if (count === 0) continue;
-    const sorted = category === 'program' ? endingFirst(byTime(bucket.events), eventEpisodeBadge) : byPopularity(bucket.events);
+    const specials = byTime(bucket.events.filter(isSpecial)); // その日だけのものなので、毎週の回に埋もれさせない
+    const sorted =
+      category === 'program'
+        ? [...specials, ...endingFirst(byTime(bucket.events.filter((e) => !isSpecial(e))), eventEpisodeBadge)]
+        : byPopularity(bucket.events);
     sections.push({ category, releases: bucket.releases, events: sorted, reminders: own, count });
   }
   return sections;
@@ -129,7 +136,7 @@ export function daySections<
 // ---------------------------------------------------------------------------
 
 export function emptyCounts(): CategoryCounts {
-  return { program: 0, film: 0, release: 0, web: 0 };
+  return { program: 0, film: 0, stream: 0, release: 0, web: 0 };
 }
 
 /** Library の予定とカタログの出来事を分類ごとに数える。 */
@@ -165,10 +172,10 @@ export function countsByDate(
   return map;
 }
 
-/** 升目に出す件数（番組 → 映画 → 発売 → Web、0 の分類は出さない）。 */
+/** 升目に出す件数（番組 → 映画 → 発売 → Web、0 の分類は出さない）。配信は毎日 10 本ほどあって升目が埋まるので、日を選んだ時だけ。 */
 export function nonZeroCounts(counts: CategoryCounts | undefined): { category: DayCategory; count: number }[] {
   if (!counts) return [];
-  return DAY_CATEGORIES.filter((category) => counts[category] > 0).map((category) => ({ category, count: counts[category] }));
+  return DAY_CATEGORIES.filter((category) => category !== 'stream' && counts[category] > 0).map((category) => ({ category, count: counts[category] }));
 }
 
 /** タブに添える件数（すべては合計）。 */
@@ -177,7 +184,7 @@ export function filterCounts(counts: CategoryCounts): Record<MediaFilter, number
   const out = { all: total, anime: 0, book: 0, web: 0 };
   for (const item of MEDIA_FILTERS) {
     if (item.category) out[item.value] = counts[item.category];
-    if (item.category === 'program') out[item.value] += counts.film; // 番組のタブにはアニメの映画の知らせも出る
+    if (item.category === 'program') out[item.value] += counts.film + counts.stream; // 番組のタブにはアニメの映画と一挙配信も出る
   }
   return out;
 }

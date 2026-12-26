@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CatalogEventKind } from '../catalog/types';
+import type { CatalogEventKind, CatalogEventType } from '../catalog/types';
 import type { Edition, MediaType, Release } from '../db/schema';
 import {
   CATEGORY_LABELS,
@@ -81,6 +81,20 @@ describe('分類', () => {
   });
 });
 
+describe('特番', () => {
+  it('番組の段で、終わりの近い回よりも先に時刻順で並ぶ。テレビで放送する映画も番組の段', () => {
+    const e = (title: string, event: CatalogEventType, time: string, over = {}) => ({ kind: 'anime' as const, title, event, time, label: '', popularity: 0, ...over });
+    const events = [
+      e('最終話', 'episode', '18:00', { episode: 12, total: 12 }),
+      e('映画', 'tv-film', '20:54'),
+      e('毎週', 'episode', '08:00', { episode: 3, total: 12 }),
+      e('特番', 'special', '08:00'),
+    ];
+    const sections = daySections([], events, new Map());
+    expect(sections.map((s) => [s.category, s.events.map((x) => x.title)])).toEqual([['program', ['特番', '映画', '最終話', '毎週']]]);
+  });
+});
+
 describe('映画の段', () => {
   const editions = new Map();
   const r = (id: string, kind: string, date = '2026-12-24') => ({ id, kind, date });
@@ -90,11 +104,29 @@ describe('映画の段', () => {
       ['program', ['a']],
       ['film', ['b', 'c', 'd', 'e']],
     ]);
-    expect(categoryCounts([], [], editions, reminders)).toEqual({ program: 1, film: 4, release: 0, web: 0 });
-    expect(countsByDate([], [], editions, reminders).get('2026-12-24')).toEqual({ program: 1, film: 4, release: 0, web: 0 });
+    expect(categoryCounts([], [], editions, reminders)).toEqual({ program: 1, film: 4, stream: 0, release: 0, web: 0 });
+    expect(countsByDate([], [], editions, reminders).get('2026-12-24')).toEqual({ program: 1, film: 4, stream: 0, release: 0, web: 0 });
   });
   it('番組のタブの件数には映画の知らせも入る', () => {
-    expect(filterCounts({ program: 1, film: 4, release: 2, web: 0 })).toEqual({ all: 7, anime: 5, book: 2, web: 0 });
+    expect(filterCounts({ program: 1, film: 4, stream: 0, release: 2, web: 0 })).toEqual({ all: 7, anime: 5, book: 2, web: 0 });
+  });
+});
+
+describe('配信の段', () => {
+  const e = (title: string, event: CatalogEventType, popularity: number) => ({ kind: 'anime' as const, title, event, time: '18:00', label: '', popularity, date: '2026-12-27' });
+  const events = [e('控えめ', 'stream-run', 1), e('毎週', 'episode', 9), e('人気', 'stream-run', 5), e('公開', 'movie', 0)];
+  it('一挙配信は番組・映画の次の段に、人気順で並ぶ', () => {
+    expect(daySections([], events, new Map()).map((s) => [s.category, s.events.map((x) => x.title)])).toEqual([
+      ['program', ['毎週']],
+      ['film', ['公開']],
+      ['stream', ['人気', '控えめ']],
+    ]);
+  });
+  it('番組のタブの件数に入り、月の升目には出さない（毎日 10 本ほどあり、升目が埋まる）', () => {
+    const counts = categoryCounts([], events, new Map());
+    expect(counts).toEqual({ program: 1, film: 1, stream: 2, release: 0, web: 0 });
+    expect(filterCounts(counts)).toEqual({ all: 4, anime: 4, book: 0, web: 0 });
+    expect(nonZeroCounts(counts).map((c) => c.category)).toEqual(['program', 'film']);
   });
 });
 
@@ -167,7 +199,7 @@ describe('daySections', () => {
 describe('件数', () => {
   it('分類ごとに数える', () => {
     const counts = categoryCounts([rel('1', 'a'), rel('2', 'm'), rel('3', 'w'), rel('4', 'l')], [ev('b', 'book'), ev('c', 'anime')], editions);
-    expect(counts).toEqual({ program: 2, film: 0, release: 3, web: 1 });
+    expect(counts).toEqual({ program: 2, film: 0, stream: 0, release: 3, web: 1 });
     expect(categoryCounts([], [], editions)).toEqual(emptyCounts());
   });
 
@@ -177,13 +209,13 @@ describe('件数', () => {
       [ev('b', 'book', { date: '2026-10-02' }), ev('c', 'anime', { date: '2026-10-01' })],
       editions,
     );
-    expect(map.get('2026-10-01')).toEqual({ program: 2, film: 0, release: 1, web: 0 });
-    expect(map.get('2026-10-02')).toEqual({ program: 0, film: 0, release: 1, web: 1 });
+    expect(map.get('2026-10-01')).toEqual({ program: 2, film: 0, stream: 0, release: 1, web: 0 });
+    expect(map.get('2026-10-02')).toEqual({ program: 0, film: 0, stream: 0, release: 1, web: 1 });
     expect(map.get('2026-10-03')).toBeUndefined();
   });
 
   it('升目には 0 の分類を出さない', () => {
-    expect(nonZeroCounts({ program: 17, film: 0, release: 0, web: 2 })).toEqual([
+    expect(nonZeroCounts({ program: 17, film: 0, stream: 0, release: 0, web: 2 })).toEqual([
       { category: 'program', count: 17 },
       { category: 'web', count: 2 },
     ]);
@@ -192,6 +224,6 @@ describe('件数', () => {
   });
 
   it('タブの件数（すべては合計）', () => {
-    expect(filterCounts({ program: 17, film: 0, release: 9, web: 2 })).toEqual({ all: 28, anime: 17, book: 9, web: 2 });
+    expect(filterCounts({ program: 17, film: 0, stream: 0, release: 9, web: 2 })).toEqual({ all: 28, anime: 17, book: 9, web: 2 });
   });
 });

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 CatalogKind = Literal["anime", "manga", "novel", "web-novel", "book"]
 CatalogSort = Literal["popularity", "recent", "upcoming", "title"]
 CatalogEventKind = Literal["anime", "book"]
-CatalogEventType = Literal["season-start", "movie", "release", "episode"]
+CatalogEventType = Literal["season-start", "movie", "release", "episode", "special", "tv-film", "stream-run"]
 
 
 class CatalogSourceCount(BaseModel):
@@ -129,13 +129,16 @@ class CatalogEvent(BaseModel):
     kind: CatalogEventKind
     event: CatalogEventType
     date: str  # YYYY-MM-DD (JST)
-    time: Optional[str] = None  # HH:MM, JST, the real clock (not 24:30); only episodes that have one
-    label: str  # 放送開始 / 第2期 放送開始 / 公開 / 2巻 / 第3話; "" for a book that only has the work's own title
+    time: Optional[str] = None  # HH:MM, JST, the real clock (not 24:30); only TV airings that have one
+    # 放送開始 / 第2期 放送開始 / 公開 / 2巻 / 第3話 / 第1〜7話 一挙放送（TOKYO MX）; "" for a book that only has the work's own title
+    label: str
     cover: Optional[str] = None
     popularity: int = 0
     episode: Optional[int] = None  # event == 'episode' only: the episode number, and the show's total when known
     total: Optional[int] = None
     estimated: bool = False  # a later episode projected weekly from the harvested next one, not a listed airing
+    url: Optional[str] = None  # the programme's page: a run on the net, or a TV special without a work in the catalog
+    paid: bool = False  # event == 'stream-run' only: needs a ticket or a membership
 
 
 class CatalogEventPage(BaseModel):

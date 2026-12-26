@@ -1188,6 +1188,17 @@
         </button>
       </div>
       <p class="note">カレンダーの週表示で、1 週目を今日から始めるか、週の始まりの曜日にそろえるかを選びます。カレンダーの週表示の画面からも選べます。</p>
+
+      {@render sub('一挙配信')}
+      <div class="toggles">
+        {@render toggle(
+          'paid-streams',
+          '有料の一挙配信も出す',
+          'ニコニコのネットチケットやチャンネル会員に入っている時にオン。オフなら無料のものだけ',
+          prefs.paidStreams,
+          (e) => preferences.set('paidStreams', (e.currentTarget as HTMLInputElement).checked),
+        )}
+      </div>
     </section>
 
     <!-- この app について -->

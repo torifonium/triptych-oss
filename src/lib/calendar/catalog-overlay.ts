@@ -48,20 +48,29 @@ export function isInLibrary(event: Pick<CatalogEvent, 'title' | 'entryId'>, keys
   return keys.entryIds.has(event.entryId) || keys.titles.has(normalizeTitle(event.title));
 }
 
+/** テレビの特番（特別編・一挙放送・映画のテレビ放送）。 */
+export const isSpecial = (event: Partial<Pick<CatalogEvent, 'event'>>): boolean => event.event === 'special' || event.event === 'tv-film';
+
+/** ネットの一挙配信（ABEMA・ニコニコ生放送）。 */
+export const isStream = (event: Partial<Pick<CatalogEvent, 'event'>>): boolean => event.event === 'stream-run';
+
 /**
  * 重ねて出す出来事: 絞り込みの種類だけ、Library にある作品は除き、同じ作品の同じ日の同じ出来事は1つに。
+ * 特番と一挙配信は Library の同期では入らないので、Library にある作品の分も出す。有料の配信は paid の時だけ。
  * 並びは入力のまま（date 昇順→人気順）。
  */
 export function overlayEvents(
   events: readonly CatalogEvent[],
   keys: LibraryKeys,
   kinds: readonly CatalogEventKind[],
+  paid = false,
 ): CatalogEvent[] {
   const seen = new Set<string>();
   const out: CatalogEvent[] = [];
   for (const event of events) {
-    if (!kinds.includes(event.kind) || isInLibrary(event, keys)) continue;
-    const key = `${event.clusterId}|${event.date}|${event.event}|${event.label}`;
+    if (!kinds.includes(event.kind) || (event.paid && !paid)) continue;
+    if (isSpecial(event) || isStream(event) ? keys.entryIds.has(event.entryId) : isInLibrary(event, keys)) continue;
+    const key = `${event.clusterId}|${event.date}|${event.event}|${event.title}|${event.label}`; // 題名: 同じシリーズの映画が続く日がある
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(event);
@@ -112,6 +121,9 @@ const EVENT_KIND_WORDS: Record<CatalogEventType, string> = {
   'season-start': '放送開始',
   movie: '公開',
   release: '発売',
+  special: '特番',
+  'tv-film': '映画',
+  'stream-run': '配信',
 };
 
 /** 行の右に出す種別。 */
@@ -119,9 +131,10 @@ export function eventKindWord(type: CatalogEventType): string {
   return EVENT_KIND_WORDS[type];
 }
 
-/** 行の右に出す種別。段の見出し（番組・発売）と同じことしか言わない放送・発売は出さない。 */
-export function eventKindNote(type: CatalogEventType): string | null {
-  return type === 'episode' || type === 'release' ? null : EVENT_KIND_WORDS[type];
+/** 行の右に出す種別。段の見出し（番組・発売）と同じことしか言わない放送・発売は出さない。一挙配信は無料か有料か。 */
+export function eventKindNote(event: Pick<CatalogEvent, 'event' | 'paid'>): string | null {
+  if (isStream(event)) return event.paid ? '有料' : '無料';
+  return event.event === 'episode' || event.event === 'release' ? null : EVENT_KIND_WORDS[event.event];
 }
 
 /** 題名の下に出す言葉（「第3話」「2巻」）。空なら種別。 */
@@ -139,7 +152,8 @@ export function eventCover(event: Pick<CatalogEvent, 'cover' | 'title' | 'kind'>
   };
 }
 
-export function eventHref(event: Pick<CatalogEvent, 'clusterId'>): string {
+export function eventHref(event: Pick<CatalogEvent, 'clusterId' | 'url'>): string {
+  if (event.url && isSafeHttpUrl(event.url)) return event.url;
   return `#/catalog/${encodeURIComponent(event.clusterId)}`;
 }
 
@@ -155,7 +169,7 @@ export class EventsShapeError extends Error {
 }
 
 const KINDS = new Set<string>(['anime', 'book']);
-const TYPES = new Set<string>(['episode', 'season-start', 'movie', 'release']);
+const TYPES = new Set<string>(Object.keys(EVENT_KIND_WORDS));
 const TIME_RE = /^\d{1,2}:\d{2}$/;
 
 function isString(value: unknown): value is string {
@@ -184,6 +198,8 @@ export function normalizeEventPage(raw: unknown): CatalogEventPage {
       cover: isString(item.cover) ? item.cover : null,
       popularity: typeof item.popularity === 'number' ? item.popularity : null,
       ...(item.estimated === true ? { estimated: true } : {}),
+      ...(isString(item.url) ? { url: item.url } : {}),
+      ...(item.paid === true ? { paid: true } : {}),
       ...(typeof item.episode === 'number' ? { episode: item.episode } : {}),
       ...(typeof item.total === 'number' ? { total: item.total } : {}),
     });

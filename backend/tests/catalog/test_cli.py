@@ -90,14 +90,14 @@ def test_with_every_source_installed_the_sources_start_as_before(monkeypatch):
     monkeypatch.setattr(features, "anilist_enabled", lambda: True)
     monkeypatch.setattr(features, "syoboi_enabled", lambda: True)
     monkeypatch.setattr(features, "module_installed", lambda name: True)
-    assert list(cli.available_sources()) == ["anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia"]
+    assert list(cli.available_sources()) == ["anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "special", "nicolive", "wikipedia"]
 
 
 def test_the_public_copy_starts_with_the_sources_it_ships(monkeypatch):
     monkeypatch.delenv(features.ANILIST_ENV_VAR, raising=False)
     monkeypatch.delenv(features.SYOBOI_ENV_VAR, raising=False)
     monkeypatch.setattr(features, "module_installed", lambda name: False)
-    assert list(cli.available_sources()) == ["narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia"]  # pv / ticket read the AniList rows, so they find nothing there
+    assert list(cli.available_sources()) == ["narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "nicolive", "wikipedia"]  # pv / ticket read the AniList rows, so they find nothing there
 
 
 def test_plain_build_runs_every_source_without_any_recent_flag(harvesters, catalog):
@@ -148,10 +148,10 @@ def test_recent_build_takes_source_limit_and_no_link(harvesters, catalog):
     assert harvesters.linked == []
 
 
-def test_upcoming_build_runs_only_anilist_pv_and_ticket_then_links(harvesters, catalog):
+def test_upcoming_build_leaves_the_weekly_sources_alone_then_links(harvesters, catalog):
     assert cli.main(["build", "--upcoming"]) == 0
 
-    expected = [s for s in ("anilist", "pv", "ticket") if s in enabled_sources()]
+    expected = [s for s in ("anilist", "pv", "ticket", "special", "nicolive") if s in enabled_sources()]
     assert harvesters.calls == [{"source": s, "limit": None, "upcoming": True} for s in expected]
     assert harvesters.linked
     assert meta(catalog, "harvest:pv:upcoming_result")["fetched"] == 3
@@ -279,10 +279,10 @@ def test_reading_commands_do_not_take_the_lock(catalog, lock_dir):
 def test_disabled_anilist_drops_out_of_the_sources_and_is_rejected_by_name(monkeypatch, harvesters, catalog):
     monkeypatch.setattr(features, "anilist_enabled", lambda: False)
     monkeypatch.setattr(features, "syoboi_enabled", lambda: True)  # the stub harvester stands in for its module
-    assert list(cli.available_sources()) == ["syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia"]
+    assert list(cli.available_sources()) == ["syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "special", "nicolive", "wikipedia"]
 
     assert cli.main(["build", "--no-link"]) == 0
-    assert harvesters.sources == ["syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia"]
+    assert harvesters.sources == ["syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "special", "nicolive", "wikipedia"]
     with pytest.raises(SystemExit) as stop:
         cli.main(["build", "--source", "anilist"])
     assert stop.value.code == 2
@@ -319,7 +319,7 @@ def test_a_source_whose_module_cannot_be_imported_does_not_stop_the_others(monke
 
     assert cli.main(["build", "--no-link"]) == 0
 
-    assert harvesters.sources == ["syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia"]
+    assert harvesters.sources == ["syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "special", "nicolive", "wikipedia"]
     failed = meta(catalog, "harvest:anilist:result")
     assert failed["fetched"] == 0 and "ModuleNotFoundError" in failed["errors"][0]
     assert meta(catalog, "harvest:ndl:result")["fetched"] == 3

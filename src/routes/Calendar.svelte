@@ -50,6 +50,7 @@
     dayEmptyNote,
     describeOverlayError,
     groupEventsByDate,
+    isStream,
     libraryKeys,
     loadOverlayEvents,
     overlayEvents,
@@ -68,10 +69,13 @@
   let weekStartPref = $state<WeekStart>(preferences.get('weekStart'));
   // 週表示は今日からか、週の始まりの曜日に固定（設定）
   let weekViewStart = $state<WeekViewStart>(preferences.get('weekViewStart'));
+  // 有料の一挙配信も出すか（設定。既定は無料だけ）
+  let paidStreams = $state(preferences.get('paidStreams'));
   onMount(() =>
     preferences.subscribe((prefs) => {
       weekStartPref = prefs.weekStart;
       weekViewStart = prefs.weekViewStart;
+      paidStreams = prefs.paidStreams;
     }),
   );
   const WEEKDAYS = $derived(weekStartPref === 'mon' ? [...WEEKDAYS_SUN.slice(1), WEEKDAYS_SUN[0]] : WEEKDAYS_SUN);
@@ -345,7 +349,7 @@
   const overlayPage = $derived(
     overlayOn && overlayLoad?.key === overlayKey && overlayLoad.status === 'ready' ? overlayLoad.page : null,
   );
-  const overlayAll = $derived(overlayPage ? overlayEvents(overlayPage.items, libKeys, FETCH_KINDS) : []);
+  const overlayAll = $derived(overlayPage ? overlayEvents(overlayPage.items, libKeys, FETCH_KINDS, paidStreams) : []);
   const overlayList = $derived(overlayAll.filter((event) => catalogKinds.includes(event.kind)));
   const eventsByDate = $derived(groupEventsByDate(overlayList));
   const shownDayEvents = $derived(shownDay ? (eventsByDate.get(shownDay) ?? []) : []);
@@ -565,7 +569,7 @@
         {#if cell.date && cell.day !== null}
           {@const date = cell.date}
           {@const cellReleases = releasesByDate.get(date) ?? []}
-          {@const cellEvents = eventsByDate.get(date) ?? []}
+          {@const cellEvents = (eventsByDate.get(date) ?? []).filter((e) => !isStream(e))}
           {@const thumbs = cellCovers(cellReleases, cellEvents, coversPerCell)}
           {@const mark = dayOnAirMark(cellReleases, date, today)}
           {@const counts = cellCounts.get(date)}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // カレンダーに重ねるカタログの出来事の行（Library の行より薄め）。押すとカタログ詳細へ。
+  // カレンダーに重ねるカタログの出来事の行（Library の行より薄め）。押すとカタログ詳細へ（一挙配信は番組のページへ）。
   import type { CatalogEvent } from '../catalog/types';
   import { eventCover, eventHref, eventKindNote, eventKindWord, eventLabel, eventTimeText } from '../calendar/catalog-overlay';
   import Cover from './Cover.svelte';
@@ -12,10 +12,10 @@
   const label = $derived(eventLabel(event));
   const episode = $derived(eventEpisodeBadge(event));
   const kindWord = $derived(eventKindWord(event.event));
-  const kindNote = $derived(eventKindNote(event.event));
+  const kindNote = $derived(eventKindNote(event));
 </script>
 
-<a class="event-row row-hover" href={eventHref(event)}>
+<a class="event-row row-hover" href={eventHref(event)} {...event.url ? { target: '_blank', rel: 'noopener noreferrer' } : {}}>
   <span class="when mono">{eventTimeText(event)}</span>
   <!-- 題名は右に文字で出すので、表紙は読み上げない -->
   <span class="thumb" aria-hidden="true">

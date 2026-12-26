@@ -61,6 +61,28 @@ describe('libraryKeys / overlayEvents', () => {
     expect(overlayEvents(events, keys, ['anime', 'book']).map((e) => e.clusterId)).toEqual(['c', 'd']);
   });
 
+  it('特番は Library にある作品の分も出し、同じ日に続く同じシリーズの映画は 1 本ずつ残す', () => {
+    const special = { date: '2026-12-30', event: 'special', title: '薬屋のひとりごと' } as const;
+    const film = { clusterId: 'f', date: '2026-12-30', event: 'tv-film', label: 'テレビ放送（BS11）' } as const;
+    const events = [
+      ev({ ...special, clusterId: 'a', entryId: 'syoboi:9' }),
+      ev({ ...special, clusterId: 'b', entryId: 'anilist:161645' }), // Library の予定としてもう出ている
+      ev({ ...film, title: '前編', entryId: 'syoboi:10' }),
+      ev({ ...film, title: '後編', entryId: 'syoboi:11' }),
+    ];
+    expect(overlayEvents(events, keys, ['anime']).map((e) => e.entryId)).toEqual(['syoboi:9', 'syoboi:10', 'syoboi:11']);
+  });
+
+  it('一挙配信は Library にある作品の分も出し、有料のものは設定を入れた時だけ', () => {
+    const run = { date: '2026-12-28', event: 'stream-run', title: '薬屋のひとりごと' } as const;
+    const events = [
+      ev({ ...run, clusterId: 'a', entryId: 'syoboi:9' }),
+      ev({ ...run, clusterId: 'b', entryId: 'nicolive:lv1', paid: true }),
+    ];
+    expect(overlayEvents(events, keys, ['anime']).map((e) => e.clusterId)).toEqual(['a']);
+    expect(overlayEvents(events, keys, ['anime'], true).map((e) => e.clusterId)).toEqual(['a', 'b']);
+  });
+
   it('絞り込みの種類だけ残す', () => {
     const events = [
       ev({ clusterId: 'a', date: '2026-10-15', kind: 'anime' }),
@@ -115,10 +137,15 @@ describe('行の文言', () => {
   });
 
   it('段の見出し（番組・発売）と同じことしか言わない種別は、行の右に出さない', () => {
-    expect(eventKindNote('episode')).toBeNull();
-    expect(eventKindNote('release')).toBeNull();
-    expect(eventKindNote('season-start')).toBe('放送開始');
-    expect(eventKindNote('movie')).toBe('公開');
+    expect(eventKindNote({ event: 'episode' })).toBeNull();
+    expect(eventKindNote({ event: 'release' })).toBeNull();
+    expect(eventKindNote({ event: 'season-start' })).toBe('放送開始');
+    expect(eventKindNote({ event: 'movie' })).toBe('公開');
+  });
+
+  it('一挙配信の右には、無料か有料かを出す', () => {
+    expect(eventKindNote({ event: 'stream-run' })).toBe('無料');
+    expect(eventKindNote({ event: 'stream-run', paid: true })).toBe('有料');
   });
 
   it('label が空なら種別の言葉', () => {

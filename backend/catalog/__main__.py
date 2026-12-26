@@ -32,15 +32,16 @@ from .. import features
 from . import db, lock
 from .runtime import DEFAULT_TIMEOUT, HarvestResult, RealClock
 
-ALL_SOURCES = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia")
-UPCOMING_SOURCES = ("anilist", "pv", "ticket")  # the only sources an --upcoming run may touch (the others stay weekly)
-OPTIONAL_SOURCES = ("anilist", "syoboi")  # each needs features.<name>_enabled() and its harvester module
+ALL_SOURCES = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "special", "nicolive", "wikipedia")
+UPCOMING_SOURCES = ("anilist", "pv", "ticket", "special", "nicolive")  # the only sources an --upcoming run may touch (the others stay weekly)
+# each needs features.<switch>_enabled() and its harvester module
+OPTIONAL_SOURCES = {"anilist": "anilist", "syoboi": "syoboi", "special": "syoboi"}
 REPO_DIR = Path(__file__).resolve().parents[2]
 LOCAL_DIR = REPO_DIR / "local"  # the lock shared with the job API; read at call time so tests can point it elsewhere
 
 
 def _optional_source_ready(source: str) -> bool:
-    enabled = getattr(features, f"{source}_enabled")  # looked up per call so tests can patch the switch
+    enabled = getattr(features, f"{OPTIONAL_SOURCES[source]}_enabled")  # looked up per call so tests can patch the switch
     return enabled() and features.module_installed(f"backend.catalog.harvest.{source}")
 
 
@@ -184,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
 
     build = sub.add_parser("build", help="harvest sources into backend/catalog.db")
     sources = available_sources()
-    build.add_argument("--source", default=None, help="comma separated: " + ",".join(sources) + " (default: all, or anilist,pv,ticket with --upcoming)")
+    build.add_argument("--source", default=None, help="comma separated: " + ",".join(sources) + " (default: all, or anilist,pv,ticket,special,nicolive with --upcoming)")
     build.add_argument("--limit", type=int, default=None, help="max rows per source (trial run)")
     build.add_argument("--fresh", action="store_true", help="forget resume state and re-fetch every slice")
     build.add_argument(

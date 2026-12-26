@@ -170,6 +170,25 @@ CREATE TABLE IF NOT EXISTS film_tickets (
 );
 CREATE INDEX IF NOT EXISTS film_tickets_entry ON film_tickets(entry_id);
 
+-- One-off programmes: TV specials, runs of episodes, films on TV, a show's first TV airing and ABEMA's runs (harvester
+-- `special`, しょぼいカレンダー), and the runs of ニコニコ生放送 (`nicolive`). A run of a harvester replaces its own coming
+-- rows; past ones and those put in by hand stay.
+CREATE TABLE IF NOT EXISTS tv_specials (
+  id         TEXT PRIMARY KEY,                -- syoboi:<PID of the first airing> | nicolive:<lv...> | manual:<name>
+  entry_id   TEXT,                            -- syoboi:<TID> or any entry; NULL or without a row = no work to link
+  kind       TEXT NOT NULL,                   -- special | run | film | first | stream (a run on the net)
+  title      TEXT NOT NULL,
+  label      TEXT NOT NULL,
+  date       TEXT NOT NULL,                   -- YYYY-MM-DD, the real JST day
+  time       TEXT NOT NULL,                   -- HH:MM, the real JST clock
+  channels   TEXT NOT NULL,                   -- "TOKYO MX・BS11"
+  url        TEXT,
+  paid       INTEGER NOT NULL DEFAULT 0,      -- 1 = needs a ticket or a membership
+  origin     TEXT NOT NULL DEFAULT 'auto',    -- auto (`special`) | nicolive | manual
+  found_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_specials_date ON tv_specials(date);
+
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

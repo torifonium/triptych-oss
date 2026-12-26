@@ -489,3 +489,8 @@ def book_label(title: str, book: VolumeTitle, work_title: str) -> Optional[str]:
         return None
     rest = after_title(title, work_title)
     return f"{rest}巻" if rest.isdecimal() else rest
+
+
+def letters(text: str) -> str:
+    """The letters and digits of a title, for comparing it across sites."""
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text)).lower()

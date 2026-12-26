@@ -73,14 +73,14 @@ describe('calendarDay', () => {
 describe('dayCellLabel', () => {
   it('日付・分類ごとの件数・放送の有無', () => {
     expect(dayCellLabel('2026-10-05', undefined, null)).toBe('10月5日');
-    expect(dayCellLabel('2026-10-05', { program: 0, film: 0, release: 0, web: 0 }, null)).toBe('10月5日');
-    expect(dayCellLabel('2026-10-15', { program: 3, film: 0, release: 0, web: 0 }, 'today')).toBe('10月15日 番組 3件 放送・配信あり');
+    expect(dayCellLabel('2026-10-05', { program: 0, film: 0, stream: 0, release: 0, web: 0 }, null)).toBe('10月5日');
+    expect(dayCellLabel('2026-10-15', { program: 3, film: 0, stream: 0, release: 0, web: 0 }, 'today')).toBe('10月15日 番組 3件 放送・配信あり');
   });
 
   it('0 の分類は読まず、番組 → 発売 → Web の順', () => {
-    expect(dayCellLabel('2026-10-15', { program: 17, film: 0, release: 9, web: 1 }, 'upcoming')).toBe(
+    expect(dayCellLabel('2026-10-15', { program: 17, film: 0, stream: 0, release: 9, web: 1 }, 'upcoming')).toBe(
       '10月15日 番組 17件 発売 9件 Web 1件 放送・配信あり',
     );
-    expect(dayCellLabel('2026-10-15', { program: 0, film: 0, release: 12, web: 0 }, null)).toBe('10月15日 発売 12件');
+    expect(dayCellLabel('2026-10-15', { program: 0, film: 0, stream: 0, release: 12, web: 0 }, null)).toBe('10月15日 発売 12件');
   });
 });

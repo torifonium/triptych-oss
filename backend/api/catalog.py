@@ -43,7 +43,7 @@ from ..catalog.dto import (
 )
 from ..catalog.link import stated_book
 from ..catalog.studios import STUDIO_NAMES
-from ..catalog.text import book_label, fold_for_search, season_in_japanese, volume_label
+from ..catalog.text import book_label, fold_for_search, letters, season_in_japanese, volume_label
 from ..watch import reminders
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -57,7 +57,7 @@ FTS_MIN_CHARS = 3  # the trigram index needs 3+ characters; shorter queries scan
 LINK_THRESHOLD = 0.8  # links below this are only "candidates" (see link.py)
 MAX_CANDIDATES = 100
 
-SOURCE_ORDER = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "wikipedia")  # jpro: harvester of the 近刊 ndl rows
+SOURCE_ORDER = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "special", "nicolive", "wikipedia")  # jpro: harvester of the 近刊 ndl rows
 _KIND_COLUMN = {
     "anime": "has_anime",
     "manga": "has_manga",
@@ -885,7 +885,7 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
 MAX_EVENT_DAYS = 62  # both ends included
 MAX_EVENTS = 600
 _EVENT_KINDS = ("anime", "book")
-_START_FORMATS = ("TV", "TV_SHORT", "ONA", "MOVIE")  # the formats of an anime that has a start day to show
+_START_FORMATS = ("TV", "TV_SHORT", "ONA", "MOVIE", "SPECIAL")  # the formats of an anime that has a start day to show
 _DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _CLOCK_RE = re.compile(r"([0-9]{1,2}):([0-5][0-9])")
 _SEASON_LABEL = re.compile(r"第(?:[0-9]+|[一二三四五六七八九十]+)期(?!生)")  # a cour or a bare '3期生' is not a season
@@ -932,16 +932,20 @@ def _event_kinds(kind: Optional[str]) -> list[str]:
 
 
 def _anime_start_events(conn: sqlite3.Connection, first: str, last: str) -> list[CatalogEvent]:
-    """A TV / ONA season starting or a film opening on a day of the period (AniList rows with a day-precision date)."""
+    """A TV / ONA season starting, a special or a film opening on a day of the period (AniList rows with a day-precision date).
+
+    A row without a format counts as a special: AniList leaves it empty until the maker says what it is.
+    """
     rows = conn.execute(
         f"SELECT {_ANIME_EVENT_COLUMNS}, e.title_native, e.format, e.start_date {_EVENT_JOINS}"
         "WHERE +e.kind = 'anime' AND +e.source = 'anilist' AND e.start_date BETWEEN ? AND ? "
-        f"AND {_EVENT_DAY} AND e.format IN ({', '.join('?' * len(_START_FORMATS))})",
+        f"AND {_EVENT_DAY} AND (e.format IS NULL OR e.format IN ({', '.join('?' * len(_START_FORMATS))}))",
         (first, last, *_START_FORMATS),
     ).fetchall()
     events: list[CatalogEvent] = []
     for row in rows:
         movie = row["format"] == "MOVIE"
+        special = row["format"] in (None, "SPECIAL")
         season = None if movie else _season_label(row["entry_title"]) or _season_label(row["title_native"])
         events.append(
             CatalogEvent(
@@ -949,11 +953,85 @@ def _anime_start_events(conn: sqlite3.Connection, first: str, last: str) -> list
                 entryId=row["entry_id"],
                 title=row["work_title"],
                 kind="anime",
-                event="movie" if movie else "season-start",
+                event="movie" if movie else "special" if special else "season-start",
                 date=row["start_date"],
-                label="公開" if movie else f"{season} 放送開始" if season else "放送開始",
+                label="公開" if movie else row["title_native"] or row["entry_title"] if special else f"{season} 放送開始" if season else "放送開始",
                 cover=row["entry_cover"] or None,  # the season's own art only (the work cover is the original's: novel / manga)
                 popularity=row["popularity"] or 0,
+            )
+        )
+    return events
+
+
+def _tv_events(conn: sqlite3.Connection, first: str, last: str, starts: list[CatalogEvent]) -> list[CatalogEvent]:
+    """`tv_specials` of the period: specials, runs of episodes, films on TV and first TV airings (harvest/special.py).
+
+    A programme that is the start of a work already in `starts` (the same work, a day apart at most) gives that event
+    its clock and stations instead of a second line. A show that streamed first keeps both days.
+    """
+    if not _has_column(conn, "tv_specials", "paid"):  # a catalog built before the table, or before the column
+        return []
+    rows = conn.execute(
+        "SELECT t.*, c.cluster_id, cs.title AS work_title, cs.popularity, "
+        "own.cover FROM tv_specials t LEFT JOIN clusters c ON c.entry_id = t.entry_id LEFT JOIN entries own ON own.id = t.entry_id "
+        "LEFT JOIN cluster_summary cs ON cs.cluster_id = c.cluster_id WHERE t.date BETWEEN ? AND ? ORDER BY t.date, t.time, t.id",
+        (first, last),
+    ).fetchall()
+    # しょぼいカレンダー has no art: the AniList anime it is linked to, by either end of the link
+    ids = [row["entry_id"] for row in rows if row["entry_id"]]
+    marks = ", ".join("?" * len(ids))
+    covers = {
+        row["entry_id"]: row["cover"]
+        for end, other in (("a_id", "b_id"), ("b_id", "a_id"))
+        for row in conn.execute(
+            f"SELECT l.{end} AS entry_id, a.cover FROM links l JOIN entries a ON a.id = l.{other} "
+            f"WHERE l.{end} IN ({marks}) AND +a.source = 'anilist' AND +a.kind = 'anime' AND a.cover IS NOT NULL ORDER BY l.confidence",
+            ids,
+        )
+    }
+    events: list[CatalogEvent] = []
+    for row in rows:
+        label = f"{row['label']}（{row['channels']}）"
+        joins = "special" if row["kind"] == "special" else "season-start"  # a programme about a show is not the show's start
+        name = letters(row["title"])
+        start = None if row["kind"] in ("film", "stream") else next(
+            (
+                s for s in starts
+                if s.event == joins and s.time is None
+                # a special is often listed under its own name there and under the series' here
+                and (s.clusterId == row["cluster_id"] or joins == "special" and len(name) >= 4 and name in letters(s.label))
+                and abs((date.fromisoformat(s.date) - date.fromisoformat(row["date"])).days) <= 1
+            ),
+            None,
+        )
+        if start is not None:
+            start.date, start.time = row["date"], row["time"]
+            if row["kind"] == "first":
+                start.label = f"{start.label}（{row['channels']}）"
+                continue
+            # the TV row's id: the calendar leaves out the starts of the works in the library, but not the specials
+            start.entryId = row["entry_id"]
+            if start.event == "season-start":  # the first episodes in one evening
+                start.event, start.label = "special", f"{start.label}・{label}"
+            else:
+                start.label = f"{start.label}（{row['channels']}）"
+            continue
+        events.append(
+            CatalogEvent(
+                clusterId=row["cluster_id"] or f"tv:{row['id']}",
+                # by its own id: the calendar leaves out what the library has by the work's id, which is right only for a start
+                entryId=(row["entry_id"] if row["kind"] == "first" else None) or row["id"],
+                # a film or a season's run by its own title (the work is the whole series); a special has its name in the label
+                title=row["title"] if row["kind"] in ("film", "run", "stream") else row["work_title"] or row["title"],
+                kind="anime",
+                event={"film": "tv-film", "first": "season-start", "stream": "stream-run"}.get(row["kind"], "special"),
+                date=row["date"],
+                time=row["time"],
+                label=label,
+                cover=row["cover"] or covers.get(row["entry_id"]),
+                popularity=row["popularity"] or 0,
+                url=row["url"] if row["kind"] == "stream" or not row["cluster_id"] else None,
+                paid=bool(row["paid"]),
             )
         )
     return events
@@ -1125,7 +1203,9 @@ def list_events(
     with _open() as conn:
         if "anime" in kinds:
             events = _anime_start_events(conn, first, last)
-            events += _episode_events(conn, first, last, {(event.entryId, event.date) for event in events})
+            begun = {(event.entryId, event.date) for event in events}
+            events += _tv_events(conn, first, last, events)
+            events += _episode_events(conn, first, last, begun)
         if "book" in kinds:
             events += _book_events(conn, first, last)
     events.sort(key=_event_order)

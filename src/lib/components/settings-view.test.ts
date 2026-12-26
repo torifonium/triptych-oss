@@ -235,6 +235,7 @@ describe('この app について', () => {
       '小説家になろう',
       'カクヨム',
       'openBD',
+      'ニコニコ生放送',
       'Wikipedia 日本語版',
     ]);
     for (const s of DATA_SOURCES) expect(s.url).toMatch(/^https:\/\//);

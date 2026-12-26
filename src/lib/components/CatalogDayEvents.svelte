@@ -2,14 +2,16 @@
   // 日の段（番組・発売）ごとの「カタログから」。多い時は上位5件＋「ほか n 件」で畳み、押すと全部開く。
   import { Layers } from '@lucide/svelte';
   import type { CatalogEvent } from '../catalog/types';
-  import { DAY_EVENT_LIMIT, foldEvents } from '../calendar/catalog-overlay';
+  import { DAY_EVENT_LIMIT, foldEvents, isSpecial } from '../calendar/catalog-overlay';
   import CatalogEventRow from './CatalogEventRow.svelte';
 
   // 段に Library の行も並ぶ時だけ「カタログから」で分ける（カタログだけの段では見出しの繰り返しになる）
   let { events, labeled = true }: { events: readonly CatalogEvent[]; labeled?: boolean } = $props();
 
   let expanded = $state(false);
-  const folded = $derived(foldEvents(events, expanded));
+  // 特番は畳まない（その日を逃すと見られない）
+  const limit = $derived(Math.max(DAY_EVENT_LIMIT, events.filter(isSpecial).length));
+  const folded = $derived(foldEvents(events, expanded, limit));
 </script>
 
 {#if events.length > 0}
@@ -22,7 +24,7 @@
       </p>
     {/if}
     <ul class="rows">
-      {#each folded.shown as event (`${event.clusterId}|${event.event}|${event.label}`)}
+      {#each folded.shown as event (`${event.clusterId}|${event.event}|${event.title}|${event.label}`)}
         <li><CatalogEventRow {event} /></li>
       {/each}
     </ul>
@@ -30,7 +32,7 @@
       <button type="button" class="btn btn-quiet more" aria-expanded="false" onclick={() => (expanded = true)}>
         <span>ほか <span class="mono">{folded.rest}</span> 件</span>
       </button>
-    {:else if expanded && events.length > DAY_EVENT_LIMIT}
+    {:else if expanded && events.length > limit}
       <button type="button" class="btn btn-quiet more" aria-expanded="true" onclick={() => (expanded = false)}><span>たたむ</span></button>
     {/if}
   </div>
