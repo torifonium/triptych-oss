@@ -3,12 +3,13 @@
   import { LayoutGrid, List, Plus } from '@lucide/svelte';
   import { listEditions, listReleases, listWorks, createWork } from '../lib/db/store';
   import type { Edition, Release, Work, MediaType, Status } from '../lib/db/schema';
-  import { navigate } from '../lib/router.svelte';
+  import { navigate, replaceQuery, route } from '../lib/router.svelte';
   import { onSyncFinished } from '../lib/sync/status.svelte';
   import Cover from '../lib/components/Cover.svelte';
   import FilterChip from '../lib/components/FilterChip.svelte';
   import { MEDIA_TYPE_LABELS, MEDIA_TYPES, STATUS_LABELS, STATUSES, statusLabel, workStatusLabel } from '../lib/components/labels';
   import {
+    countByStatus,
     editionDisambiguators,
     groupShelfByWork,
     libraryCover,
@@ -34,8 +35,9 @@
   let releases = $state<Release[]>([]);
   let loaded = $state(false);
   let today = $state(broadcastDayJst());
-  let statusFilter = $state<Status | 'all'>('all');
-  let mediaTypeFilter = $state<MediaType | 'all'>('all');
+  // 絞り込みは URL に置く（Home などから「気になる」だけを開け、作品から戻っても残る）
+  const statusFilter = $derived<Status | 'all'>(STATUSES.find((s) => s === route.query.status) ?? 'all');
+  const mediaTypeFilter = $derived<MediaType | 'all'>(MEDIA_TYPES.find((m) => m === route.query.media) ?? 'all');
   // 既定は表紙の棚。端末に保存した選択があればそれ（localStorage が使えなければ棚）
   let layout = $state<LibraryLayout>(loadLibraryLayout());
   let sort = $state<LibrarySort>(loadLibrarySort());
@@ -76,6 +78,10 @@
     ),
   );
 
+  const statusCounts = $derived(
+    countByStatus(editions.filter((e) => mediaTypeFilter === 'all' || e.mediaType === mediaTypeFilter), layout === 'shelf'),
+  );
+
   // 棚は作品ごとに1枚（同じ作品の Edition が並ばないように）。一覧は Edition ごとの詳しい表示
   const shelf = $derived(groupShelfByWork(filtered, onAirIds, (workId) => workMap.get(workId)?.origin));
   const countNum = $derived(layout === 'shelf' ? shelf.length : filtered.length);
@@ -98,6 +104,11 @@
   function setSort(next: LibrarySort) {
     sort = next;
     saveLibrarySort(next);
+  }
+
+  function setFilter(patch: { status?: Status | 'all'; media?: MediaType | 'all' }) {
+    const next = { status: statusFilter, media: mediaTypeFilter, ...patch };
+    replaceQuery(Object.fromEntries(Object.entries(next).filter(([, value]) => value !== 'all')));
   }
 
   function setLayout(next: LibraryLayout) {
@@ -182,18 +193,20 @@
     <div class="filter-row">
       <span class="type-label filter-label">状態</span>
       <div class="chips">
-        <FilterChip active={statusFilter === 'all'} onclick={() => (statusFilter = 'all')}>すべて</FilterChip>
+        <FilterChip active={statusFilter === 'all'} onclick={() => setFilter({ status: 'all' })}>すべて</FilterChip>
         {#each STATUSES as s (s)}
-          <FilterChip active={statusFilter === s} onclick={() => (statusFilter = s)}>{STATUS_LABELS[s]}</FilterChip>
+          <FilterChip active={statusFilter === s} onclick={() => setFilter({ status: s })}>
+            {STATUS_LABELS[s]}{#if loaded}<span class="mono chip-count">{statusCounts.get(s) ?? 0}</span>{/if}
+          </FilterChip>
         {/each}
       </div>
     </div>
     <div class="filter-row">
       <span class="type-label filter-label">媒体</span>
       <div class="chips">
-        <FilterChip active={mediaTypeFilter === 'all'} onclick={() => (mediaTypeFilter = 'all')}>すべて</FilterChip>
+        <FilterChip active={mediaTypeFilter === 'all'} onclick={() => setFilter({ media: 'all' })}>すべて</FilterChip>
         {#each MEDIA_TYPES as m (m)}
-          <FilterChip active={mediaTypeFilter === m} onclick={() => (mediaTypeFilter = m)}>
+          <FilterChip active={mediaTypeFilter === m} onclick={() => setFilter({ media: m })}>
             {MEDIA_TYPE_LABELS[m]}
           </FilterChip>
         {/each}
@@ -247,7 +260,11 @@
       </div>
     </div>
   {:else if loaded && filtered.length === 0}
-    <p class="empty">該当する Edition がありません</p>
+    <p class="empty">
+      {statusFilter === 'plan' && mediaTypeFilter === 'all'
+        ? '作品の画面で「気になる」を押すと、ここに集まります'
+        : '当てはまる作品はありません'}
+    </p>
   {:else if layout === 'shelf'}
     <ul class="shelf">
       {#each shelf as group (group.workId)}
@@ -360,6 +377,12 @@
     flex-wrap: wrap;
     gap: 0.25rem;
     min-width: 0;
+  }
+
+  .chip-count {
+    margin-left: 0.375rem;
+    font-size: 10.5px;
+    font-weight: 400;
   }
 
   /* ─── 件数と作成 ─── */

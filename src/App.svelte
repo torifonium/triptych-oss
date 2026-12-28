@@ -3,6 +3,7 @@
   import {
     BookOpen,
     CalendarDays,
+    CircleQuestionMark,
     House,
     Library as LibraryIcon,
     Search as SearchIcon,
@@ -23,7 +24,8 @@
   import { beginSync, completeSync, failSync, restoreSync, syncStatus } from './lib/sync/status.svelte'
   import { autoSyncPlan, isAutoSyncDue, preferences, startRedirect, type AutoSyncMode } from './lib/preferences'
   import { setTimeNotation } from './lib/dates'
-  import { subscribeFeatures, waitForFeatures } from './lib/features'
+  import { subscribeFeatures, waitForFeatures, type Features } from './lib/features'
+  import { GUIDE_IDS, guideFor, type GuideId } from './lib/guide'
   import { loadWatchState } from './lib/watch/state.svelte'
   import { liveQuery } from 'dexie'
   import { db, type Edition, type Release } from './lib/db/schema'
@@ -31,6 +33,7 @@
   import { fillWorksFromCatalog } from './lib/catalog/origin-backfill'
   import { onAirCount } from './lib/components/home-view'
   import OnAirLamp from './lib/components/OnAirLamp.svelte'
+  import GuidePanel from './lib/components/GuidePanel.svelte'
   import FavoritesRail from './lib/components/FavoritesRail.svelte'
   import WatchBell from './lib/components/WatchBell.svelte'
   import { initStoragePersistence, shouldPromptAddToHomeScreen } from './lib/pwa'
@@ -39,8 +42,30 @@
   initRouter(startRedirect(window.location.hash, preferences.get('startScreen')))
 
   // ベルに入るのは「絶対見る」の知らせだけ。AniList を使わない公開版には付けられる作品が無いので出さない
-  let anilist = $state(true)
-  $effect(() => subscribeFeatures((f) => (anilist = f.anilist)))
+  let features = $state<Features>({ anilist: true, syoboi: true })
+  $effect(() => subscribeFeatures((f) => (features = f)))
+
+  // 画面の説明: はじめて開いた画面で出し、閉じる・飛ばすともう出さない。「?」ではいつでも開ける
+  const guide = $derived(guideFor(route, features))
+  let guidesSeen = $state(preferences.get('guidesSeen'))
+  let guideReopened = $state<GuideId | null>(null)
+  const guideOpen = $derived(guideReopened === guide.id || !guidesSeen.includes(guide.id))
+  $effect(() => {
+    void guide.id
+    guideReopened = null
+  })
+
+  function closeGuide(ids: readonly GuideId[]) {
+    guideReopened = null
+    guidesSeen = [...new Set([...guidesSeen, ...ids])]
+    preferences.set('guidesSeen', guidesSeen)
+  }
+
+  function toggleGuide() {
+    if (guideOpen) return closeGuide([guide.id])
+    guideReopened = guide.id
+    window.scrollTo(0, 0)
+  }
 
   const A2HS_DISMISSED_KEY = 'triptych:a2hs-dismissed'
   let showA2HSBanner = $state(false)
@@ -246,7 +271,18 @@
             <OnAirLamp label={`ON AIR ${onAir}`} />
           </a>
         {/if}
-        {#if anilist}<WatchBell />{/if}
+        {#if features.anilist}<WatchBell />{/if}
+        <button
+          type="button"
+          class="help btn btn-icon btn-quiet"
+          aria-label="この画面の説明"
+          title="この画面の説明"
+          aria-expanded={guideOpen}
+          aria-controls="screen-guide"
+          onclick={toggleGuide}
+        >
+          <CircleQuestionMark size={18} strokeWidth={1.75} aria-hidden="true" />
+        </button>
       </div>
     </div>
   </header>
@@ -272,6 +308,16 @@
 
   <div class="app-body">
   <main class="app-main flex-1 overflow-y-auto">
+    {#if guideOpen}
+      {#key guide.id}
+        <GuidePanel
+          {guide}
+          canSkip={GUIDE_IDS.some((id) => id !== guide.id && !guidesSeen.includes(id))}
+          onclose={() => closeGuide([guide.id])}
+          onskip={() => closeGuide(GUIDE_IDS)}
+        />
+      {/key}
+    {/if}
     {#key timeNotation}
     {#if route.name === 'home'}
       <Home />
@@ -352,6 +398,10 @@
     align-items: center;
     gap: 0.5rem;
     margin-left: auto;
+  }
+  .help {
+    margin-block: -13px; /* 46px のボタンでもヘッダーを太らせない（ベルと同じ） */
+    color: var(--fg);
   }
   .onair-link {
     display: inline-flex;

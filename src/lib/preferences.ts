@@ -27,6 +27,8 @@ export interface Preferences {
   weekViewStart: WeekViewStart;
   /** カレンダーに有料の一挙配信も出すか（既定は無料のものだけ）。 */
   paidStreams: boolean;
+  /** もう出さない画面の説明（guide.ts の GuideId。閉じた・飛ばした画面）。 */
+  guidesSeen: readonly string[];
 }
 
 export type PreferenceName = keyof Preferences;
@@ -49,6 +51,7 @@ export const PREF_DEFAULTS: Readonly<Preferences> = Object.freeze({
   weekStart: 'sun',
   weekViewStart: 'today',
   paidStreams: false,
+  guidesSeen: Object.freeze([]),
 });
 
 export function prefKey(name: PreferenceName): string {
@@ -79,6 +82,7 @@ const PARSERS: { [K in PreferenceName]: (raw: unknown) => Preferences[K] | undef
   weekStart: (raw) => (WEEK_STARTS as readonly unknown[]).includes(raw) ? (raw as WeekStart) : undefined,
   weekViewStart: (raw) => (WEEK_VIEW_STARTS as readonly unknown[]).includes(raw) ? (raw as WeekViewStart) : undefined,
   paidStreams: (raw) => (typeof raw === 'boolean' ? raw : undefined),
+  guidesSeen: (raw) => (Array.isArray(raw) && raw.every((id) => typeof id === 'string') ? raw : undefined),
 };
 
 const NAMES = Object.keys(PARSERS) as PreferenceName[];

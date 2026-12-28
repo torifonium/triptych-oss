@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, Tv } from '@lucide/svelte';
+  import { Bookmark, BookOpen, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, Tv } from '@lucide/svelte';
   import { todayJst } from '../lib/dates';
   import { currentSeason } from '../lib/components/home-view';
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -38,6 +38,7 @@
   } from '../lib/catalog/view';
   import { summaryMediaType } from '../lib/components/catalog-cover';
   import CatalogKindBadge from '../lib/components/CatalogKindBadge.svelte';
+  import { countByStatus } from '../lib/components/library-view';
   import Cover from '../lib/components/Cover.svelte';
   import FilterChip from '../lib/components/FilterChip.svelte';
   import MonoTime from '../lib/components/MonoTime.svelte';
@@ -173,11 +174,14 @@
 
   // 印（見ている・気になる）の札。Library は手元の IndexedDB なので、開くたびに読む
   let marks = $state<CatalogMarkIndex | null>(null);
+  let interestedCount = $state(0);
 
   onMount(async () => {
     listWorks()
       .then(async (works) => {
-        marks = catalogMarkIndex(works, await listEditions());
+        const editions = await listEditions();
+        marks = catalogMarkIndex(works, editions);
+        interestedCount = countByStatus(editions, true).get('plan') ?? 0;
       })
       .catch(() => {
         marks = null; // 札が出ないだけ
@@ -312,6 +316,9 @@
         </button>
         {#if anilist}
           <a href="#/season" class="btn btn-chip"><CalendarClock size={14} aria-hidden="true" /><span>来期のアニメ</span></a>
+        {/if}
+        {#if interestedCount > 0}
+          <a href="#/library?status=plan" class="btn btn-chip"><Bookmark size={14} aria-hidden="true" /><span>気になる（{interestedCount}）</span></a>
         {/if}
       </div>
 

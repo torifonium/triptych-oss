@@ -33,12 +33,15 @@
     animeFormatLabel,
     syncKeyLabel,
   } from '../lib/components/labels';
+  import { workCover } from '../lib/components/cover';
+  import { groupShelfByWork, seasonStartByEdition, sortLibrary } from '../lib/components/library-view';
   import { startedStreamServices } from '../lib/components/release-history';
   import { unseenReleases, upcomingReleases } from '../lib/components/release-view';
 
   const UPCOMING_DAYS = 7;
   const SHELF_SIZE = 12;
   const SHELF_PLACEHOLDERS = 6;
+  const INTERESTED_SIZE = 6;
 
   let releases = $state<Release[]>([]);
   let editions = $state<Edition[]>([]);
@@ -73,6 +76,15 @@
   const fresh = $derived(freshSplit.list);
   const streaming = $derived(startedStreamServices(releases, today));
   const libraryEmpty = $derived(loaded && works.length === 0);
+
+  // 「気になる」の作品（付けた順の新しいものから）。残りは Library で見る
+  const interested = $derived(
+    groupShelfByWork(
+      sortLibrary('added', editions.filter((e) => e.status === 'plan'), (id) => workMap.get(id)?.title ?? '', new Map(), new Map()),
+      new Set(),
+    ),
+  );
+  const seasonStarts = $derived(seasonStartByEdition(releases));
 
   async function refresh() {
     releases = await listReleases();
@@ -461,6 +473,29 @@
         </div>
       {/if}
     </div>
+
+    {#if interested.length > 0}
+      <div class="flex flex-col">
+        <div class="shou"><h2>気になる <span class="mono">{interested.length}</span></h2><span class="no">INTERESTED</span></div>
+        <ul class="shelf interested">
+          {#each interested.slice(0, INTERESTED_SIZE) as group (group.workId)}
+            {@const work = workMap.get(group.workId)}
+            {#if work}
+              {@const cover = workCover(work, editions.filter((e) => e.workId === work.id), seasonStarts)}
+              <li>
+                <a href={workHref(group.lead)} class="shelf-item">
+                  <Cover src={cover.url} title={cover.title} mediaType={cover.mediaType} size="fill" />
+                  <span class="shelf-title">{work.title}</span>
+                </a>
+              </li>
+            {/if}
+          {/each}
+        </ul>
+        <div class="more-links">
+          <a href="#/library?status=plan">「気になる」をすべて見る<ArrowRight size={14} aria-hidden="true" /></a>
+        </div>
+      </div>
+    {/if}
   {/if}
 </section>
 

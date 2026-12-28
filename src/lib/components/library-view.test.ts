@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Edition, Release } from '../db/schema';
 import {
+  countByStatus,
   nextDateByEdition,
   sortLibrary,
   loadLibrarySort,
@@ -34,6 +35,19 @@ function edition(
     ...over,
   };
 }
+
+describe('countByStatus', () => {
+  it('棚では作品の数、一覧では Edition の数を状態ごとに数える', () => {
+    const list = [
+      { workId: 'w1', status: 'plan' as const },
+      { workId: 'w1', status: 'plan' as const },
+      { workId: 'w1', status: 'active' as const },
+      { workId: 'w2', status: 'plan' as const },
+    ];
+    expect(Object.fromEntries(countByStatus(list, true))).toEqual({ plan: 2, active: 1 });
+    expect(Object.fromEntries(countByStatus(list, false))).toEqual({ plan: 3, active: 1 });
+  });
+});
 
 function release(over: Partial<Release> & Pick<Release, 'id' | 'editionId' | 'date'>): Release {
   return {

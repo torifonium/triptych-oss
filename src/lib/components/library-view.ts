@@ -278,6 +278,17 @@ export function groupShelfByWork<E extends ShelfEdition>(
   });
 }
 
+/** 状態ごとの数。棚（perWork）は作品の数、一覧は Edition の数。 */
+export function countByStatus(editions: readonly Pick<Edition, 'workId' | 'status'>[], perWork: boolean): Map<Status, number> {
+  const keys = new Set(editions.map((e, i) => `${e.status}|${perWork ? e.workId : i}`));
+  const counts = new Map<Status, number>();
+  for (const key of keys) {
+    const status = key.slice(0, key.indexOf('|')) as Status;
+    counts.set(status, (counts.get(status) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /** 棚のカードの行き先と表紙。絞っていない時は作品として開き代表（原作）の表紙、媒体で絞った時はその Edition のタブと表紙。 */
 export function shelfTarget(
   lead: Pick<Edition, 'id' | 'workId'>,

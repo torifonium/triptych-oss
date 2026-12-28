@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, BellRing, CalendarClock, Check, Clapperboard, ExternalLink, Gift, Play, TriangleAlert } from '@lucide/svelte';
+  import { ArrowLeft, BellRing, Bookmark, CalendarClock, Check, Clapperboard, ExternalLink, Gift, Play, TriangleAlert } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { mainStaff, mainVoices, peopleOf } from '../lib/catalog/about';
   import { BUILD_COMMAND, describeWorkLoadError, fetchCatalogWork, fetchFilms, fetchSeason, type WorkLoadFailure } from '../lib/catalog/api';
@@ -57,14 +57,16 @@
 
   // 絶対見るだけに絞る（チェックリストとして使う）。ページの中だけの切り替え
   let onlyWatch = $state(false);
+  let onlyInterested = $state(false);
   const today = todayJst();
   let onlyBonus = $state(false);
   const hasBonus = (item: SeasonItem) => (item.tickets ?? []).some((t) => t.hasBonus);
   const bonusCount = $derived(page ? page.items.filter(hasBonus).length : 0);
   const shown = $derived(
-    page ? page.items.filter((i) => (!onlyWatch || watchItems.has(i.entryId)) && (when !== 'films' || !onlyBonus || hasBonus(i))) : [],
+    page ? page.items.filter((i) => (!onlyWatch || watchItems.has(i.entryId)) && (!onlyInterested || markOf(i) === 'plan') && (when !== 'films' || !onlyBonus || hasBonus(i))) : [],
   );
   const watchCount = $derived(page ? page.items.filter((i) => watchItems.has(i.entryId)).length : 0);
+  const interestedCount = $derived(page ? page.items.filter((i) => markOf(i) === 'plan').length : 0);
   const openCount = $derived(
     page
       ? page.items.filter((i) => watchItems.has(i.entryId) && reserveStatus(i.reserveFrom ?? null, firstOf(i), today, watchItems.get(i.entryId) ?? null)?.kind === 'open').length
@@ -246,6 +248,9 @@
       <button type="button" class="btn btn-chip" aria-pressed={onlyWatch} onclick={() => (onlyWatch = !onlyWatch)}>
         <BellRing size={14} aria-hidden="true" /><span>絶対見るだけ（{watchCount}）</span>
       </button>
+      <button type="button" class="btn btn-chip" aria-pressed={onlyInterested} onclick={() => (onlyInterested = !onlyInterested)}>
+        <Bookmark size={14} aria-hidden="true" /><span>気になるだけ（{interestedCount}）</span>
+      </button>
       {#if when === 'films'}
         <button type="button" class="btn btn-chip" aria-pressed={onlyBonus} onclick={() => (onlyBonus = !onlyBonus)}>
           <Gift size={14} aria-hidden="true" /><span>前売り特典あり（{bonusCount}）</span>
@@ -286,7 +291,7 @@
     {#if page.items.length === 0}
       <p class="py-6 text-center text-xs" style="color: var(--muted);">{when === 'films' ? '公開予定の映画' : 'この期のアニメ'}はまだカタログにありません</p>
     {:else if shown.length === 0}
-      <p class="py-6 text-center text-xs" style="color: var(--muted);">{onlyWatch ? '絶対見るの作品はまだありません。カードの「絶対見る」を押すと、ここに集まります' : '特典つきの前売り券が出ている映画は、いまはありません'}</p>
+      <p class="py-6 text-center text-xs" style="color: var(--muted);">{onlyWatch ? '絶対見るの作品はまだありません。カードの「絶対見る」を押すと、ここに集まります' : onlyInterested ? '気になるの作品はまだありません。カードの「気になる」を押すと、ここに集まります' : '特典つきの前売り券が出ている映画は、いまはありません'}</p>
     {/if}
 
     {#each groups as group (group.heading)}
@@ -390,6 +395,7 @@
   }
   .chips {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5rem;
   }
   .banner {
