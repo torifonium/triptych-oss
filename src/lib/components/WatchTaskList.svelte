@@ -4,6 +4,7 @@
   import { deadlineText, reserveDeadline, taskHref, taskKey, taskLine, type DueTask } from '../watch/api';
   import { completeTask, undoLast, watchState } from '../watch/state.svelte';
   import { bonusText, priceText, saleText } from '../watch/tickets';
+  import FirstEpisodeLines from './FirstEpisodeLines.svelte';
   import { todayJst } from '../dates';
 
   const today = todayJst();
@@ -51,6 +52,7 @@
           {/if}
         {:else}
           <span class="line mono">{taskLine(task)}</span>
+          {#if task.first}<FirstEpisodeLines first={task.first} />{/if}
         {/if}
         {#if !muted}
           {@const deadline = reserveDeadline(task, today)}

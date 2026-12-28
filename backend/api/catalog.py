@@ -22,7 +22,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from .. import features, timeutil
-from ..catalog import db, export, tickets
+from ..catalog import db, export, programmes, tickets
 from ..catalog.dto import (
     CatalogEntry,
     CatalogEvent,
@@ -44,7 +44,7 @@ from ..catalog.dto import (
 from ..catalog.link import stated_book
 from ..catalog.studios import STUDIO_NAMES
 from ..catalog.text import book_label, fold_for_search, letters, season_in_japanese, volume_label
-from ..watch import reminders
+from ..watch import reminders, store
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
@@ -143,7 +143,7 @@ def get_stats() -> CatalogStats:
             entry_counts["jpro"] = jpro_rows
         # kept in tables of their own, beside the entries: videos, tickets, articles (not in the total either)
         for source, table, column in (("pv", "pv_videos", "video_id"), ("ticket", "film_tickets", "id"), ("wikipedia", "wiki", "lead")):
-            if _has_column(conn, table, column):
+            if db.has_column(conn, table, column):
                 held = conn.execute(f"SELECT COUNT({column}) FROM {table}").fetchone()[0]
                 if held:
                     entry_counts[source] = held
@@ -529,16 +529,10 @@ def _best_links(rows: Iterable[sqlite3.Row]) -> dict[str, tuple[str, float, str]
 
 
 # Links that tie a broadcast row to one season; the other methods only say the work.
-_SAME_SEASON = ("title-year", "title-date")
 _BROADCAST_FACTS = ("staff", "cast", "songs", "subtitles")  # しょぼいカレンダー lists them in full: before AniList's
 _X_HOSTS = ("x.com", "twitter.com")
 _RELATIONS = ("PARENT", "SIDE_STORY", "SPIN_OFF", "SUMMARY", "ALTERNATIVE")  # a work related in two ways: the first of these
 MAX_RELATED = 30
-
-
-def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
-    """False on a catalog built before the column (or the table) existed: the API never alters the DB."""
-    return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
 
 
 def _host(url: str) -> str:
@@ -588,7 +582,7 @@ def _intros(conn: sqlite3.Connection, cluster_id: str, origin: Optional[str], en
         "SELECT w.entry_id, w.title, w.lead FROM clusters c JOIN wiki w ON w.entry_id = c.entry_id JOIN entries e ON e.id = c.entry_id "
         "WHERE c.cluster_id = ? AND w.lead IS NOT NULL ORDER BY e.kind = ? DESC, e.popularity DESC, e.id LIMIT 1",
         (cluster_id, origin or ""),
-    ).fetchone() if _has_column(conn, "wiki", "lead") else None
+    ).fetchone() if db.has_column(conn, "wiki", "lead") else None
     if article:
         url = "https://ja.wikipedia.org/wiki/" + quote(article["title"].replace(" ", "_"), safe="()")
         intros.append(WorkIntro(source="wikipedia", text=article["lead"], entryId=article["entry_id"], title=article["title"], url=url))
@@ -664,10 +658,10 @@ def get_work(cluster_id: str) -> CatalogWorkDetail:
         entries = [_entry(row, None if row["source"] == "anilist" else joined.get(row["id"])) for row in members]
         sites = dict(conn.execute(
             "SELECT s.entry_id, s.intro FROM pv_sites s JOIN clusters c ON c.entry_id = s.entry_id WHERE c.cluster_id = ?", (cluster_id,)
-        ).fetchall()) if _has_column(conn, "pv_sites", "intro") else {}
+        ).fetchall()) if db.has_column(conn, "pv_sites", "intro") else {}
         broadcasts: dict[str, list[dict[str, Any]]] = {}
         for entry in entries:
-            if entry.source == "syoboi" and entry.linkMethod in _SAME_SEASON:
+            if entry.source == "syoboi" and entry.linkMethod in programmes.SAME_SEASON:
                 entry.twinOf = joined[entry.id][2]
                 broadcasts.setdefault(entry.twinOf, []).append(entry.extra)
                 entry.extra = {}
@@ -798,8 +792,8 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
     has_pv = {
         row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE name IN ('pv_videos', 'pv_sites')")
     } == {"pv_videos", "pv_sites"}
-    has_manual_at = has_pv and _has_column(conn, "pv_sites", "manual_at")
-    has_intro = has_pv and _has_column(conn, "pv_sites", "intro")
+    has_manual_at = has_pv and db.has_column(conn, "pv_sites", "manual_at")
+    has_intro = has_pv and db.has_column(conn, "pv_sites", "intro")
     rows = conn.execute(
         "SELECT e.*, c.cluster_id" + (", s.site AS pv_site, s.status AS pv_status, s.checked_at AS pv_checked, "
         "s.message AS pv_message" if has_pv else "") + (", s.manual_at AS pv_manual_at" if has_manual_at else "")
@@ -815,12 +809,16 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
             "SELECT * FROM pv_videos WHERE kind IN ('PV', 'CM', 'OP/ED') ORDER BY found_at, video_id"
         ):
             videos.setdefault(video["entry_id"], []).append(video)
-    film_tickets = tickets.load(conn, timeutil.today_jst())
+    today, area = timeutil.today_jst(), store.area()
+    film_tickets = tickets.load(conn, today)
+    on_air = programmes.first_airings(conn, [row["id"] for row in rows], area)
+    firsts = {row["id"]: reminders.first_broadcast(db.row_to_dict(row), on_air.get(row["id"], ())) for row in rows}
+    specials = programmes.specials_before(conn, firsts, area, today)
     broadcasts: dict[str, list[dict[str, Any]]] = {}
     for row in conn.execute(
-        f"SELECT l.b_id, s.extra FROM links l JOIN entries s ON s.id = l.a_id WHERE s.source = 'syoboi' AND l.method IN ({', '.join('?' * len(_SAME_SEASON))}) "
+        f"SELECT l.b_id, s.extra FROM links l JOIN entries s ON s.id = l.a_id WHERE s.source = 'syoboi' AND l.method IN ({', '.join('?' * len(programmes.SAME_SEASON))}) "
         f"AND l.b_id IN ({', '.join('?' * len(rows))}) ORDER BY s.start_date, s.id",
-        (*_SAME_SEASON, *(row["id"] for row in rows)),
+        (*programmes.SAME_SEASON, *(row["id"] for row in rows)),
     ):
         broadcasts.setdefault(row["b_id"], []).append(json.loads(row["extra"]))
 
@@ -849,6 +847,9 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
             site = SeasonSite(status=row["pv_status"], checkedAt=row["pv_checked"], manualAt=manual_at)
         # a film's "airing" is midnight of its opening day, which reads as the evening before in broadcast-day notation
         upcoming = None if reminders.is_film(data) else extra.get("nextAiringEpisode")
+        stations = [] if reminders.is_film(data) else on_air.get(row["id"], [])
+        if stations and stations[0].date >= today:  # AniList's day may be a stream's, or another region's
+            upcoming = stations[0].model_dump()
         items.append(
             SeasonItem(
                 entryId=row["id"],
@@ -873,8 +874,10 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
                 videos=shown,
                 site=site,
                 episodes=row["episodes"],
-                reserveFrom=reminders.reserve_from(reminders.first_broadcast(data)),
+                reserveFrom=reminders.reserve_from(firsts[row["id"]]),
                 tickets=film_tickets.get(row["id"], []),
+                stations=stations,
+                specials=specials.get(row["id"], []),
             )
         )
     return items
@@ -883,6 +886,7 @@ def _season_items(conn: sqlite3.Connection, where: str, params: tuple[Any, ...],
 # -- /events --------------------------------------------------------------------
 
 MAX_EVENT_DAYS = 62  # both ends included
+TV_SPREAD_DAYS = 21  # how far apart the stations of one row of tv_specials can be: the weeks asked in one harvest
 MAX_EVENTS = 600
 _EVENT_KINDS = ("anime", "book")
 _START_FORMATS = ("TV", "TV_SHORT", "ONA", "MOVIE", "SPECIAL")  # the formats of an anime that has a start day to show
@@ -968,14 +972,18 @@ def _tv_events(conn: sqlite3.Connection, first: str, last: str, starts: list[Cat
 
     A programme that is the start of a work already in `starts` (the same work, a day apart at most) gives that event
     its clock and stations instead of a second line. A show that streamed first keeps both days.
+    The day, the clock and the stations are those of the user's area; what is only shown elsewhere is left out, but
+    for the start of a show.
     """
-    if not _has_column(conn, "tv_specials", "paid"):  # a catalog built before the table, or before the column
+    if not db.has_column(conn, "tv_specials", "paid"):  # a catalog built before the table, or before the column
         return []
+    area = store.area()
+    around = timedelta(days=TV_SPREAD_DAYS)
     rows = conn.execute(
         "SELECT t.*, c.cluster_id, cs.title AS work_title, cs.popularity, "
         "own.cover FROM tv_specials t LEFT JOIN clusters c ON c.entry_id = t.entry_id LEFT JOIN entries own ON own.id = t.entry_id "
         "LEFT JOIN cluster_summary cs ON cs.cluster_id = c.cluster_id WHERE t.date BETWEEN ? AND ? ORDER BY t.date, t.time, t.id",
-        (first, last),
+        ((date.fromisoformat(first) - around).isoformat(), (date.fromisoformat(last) + around).isoformat()),
     ).fetchall()
     # しょぼいカレンダー has no art: the AniList anime it is linked to, by either end of the link
     ids = [row["entry_id"] for row in rows if row["entry_id"]]
@@ -991,7 +999,18 @@ def _tv_events(conn: sqlite3.Connection, first: str, last: str, starts: list[Cat
     }
     events: list[CatalogEvent] = []
     for row in rows:
-        label = f"{row['label']}（{row['channels']}）"
+        found = programmes.airings(row)
+        on = programmes.nearby(found, area) if found else []
+        day, clock, where = row["date"], row["time"], row["channels"]
+        if on:
+            day, clock, where = f"{on[0].start:%Y-%m-%d}", f"{on[0].start:%H:%M}", programmes.stations_text(on)
+        elif found:
+            if row["kind"] != "first":
+                continue
+            where = "ほかの地域：" + "・".join(o.name for o in found[:3])
+        if not first <= day <= last:
+            continue
+        label = f"{row['label']}（{where}）"
         joins = "special" if row["kind"] == "special" else "season-start"  # a programme about a show is not the show's start
         name = letters(row["title"])
         start = None if row["kind"] in ("film", "stream") else next(
@@ -1000,21 +1019,21 @@ def _tv_events(conn: sqlite3.Connection, first: str, last: str, starts: list[Cat
                 if s.event == joins and s.time is None
                 # a special is often listed under its own name there and under the series' here
                 and (s.clusterId == row["cluster_id"] or joins == "special" and len(name) >= 4 and name in letters(s.label))
-                and abs((date.fromisoformat(s.date) - date.fromisoformat(row["date"])).days) <= 1
+                and abs((date.fromisoformat(s.date) - date.fromisoformat(day)).days) <= 1
             ),
             None,
         )
         if start is not None:
-            start.date, start.time = row["date"], row["time"]
+            start.date, start.time = day, clock
             if row["kind"] == "first":
-                start.label = f"{start.label}（{row['channels']}）"
+                start.label = f"{start.label}（{where}）"
                 continue
             # the TV row's id: the calendar leaves out the starts of the works in the library, but not the specials
             start.entryId = row["entry_id"]
             if start.event == "season-start":  # the first episodes in one evening
                 start.event, start.label = "special", f"{start.label}・{label}"
             else:
-                start.label = f"{start.label}（{row['channels']}）"
+                start.label = f"{start.label}（{where}）"
             continue
         events.append(
             CatalogEvent(
@@ -1025,8 +1044,8 @@ def _tv_events(conn: sqlite3.Connection, first: str, last: str, starts: list[Cat
                 title=row["title"] if row["kind"] in ("film", "run", "stream") else row["work_title"] or row["title"],
                 kind="anime",
                 event={"film": "tv-film", "first": "season-start", "stream": "stream-run"}.get(row["kind"], "special"),
-                date=row["date"],
-                time=row["time"],
+                date=day,
+                time=clock,
                 label=label,
                 cover=row["cover"] or covers.get(row["entry_id"]),
                 popularity=row["popularity"] or 0,

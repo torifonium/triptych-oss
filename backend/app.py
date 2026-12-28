@@ -71,7 +71,7 @@ async def _lifespan(_: FastAPI):
 
 
 def create_app() -> FastAPI:
-    from .api import catalog, catalog_jobs, kakuyomu, narou, ndl, openbd, search, watch
+    from .api import catalog, catalog_jobs, kakuyomu, narou, ndl, openbd, search, stations, watch
 
     app = FastAPI(title="triptych collector", lifespan=_lifespan, openapi_url=None)
     if features.anilist_enabled():
@@ -82,7 +82,7 @@ def create_app() -> FastAPI:
         from .api import syoboi
 
         app.include_router(syoboi.router)
-    for module in (narou, openbd, ndl, kakuyomu, search, catalog, catalog_jobs, watch):
+    for module in (narou, openbd, ndl, kakuyomu, search, catalog, catalog_jobs, stations, watch):
         app.include_router(module.router)
 
     @app.middleware("http")

@@ -182,6 +182,7 @@ CREATE TABLE IF NOT EXISTS tv_specials (
   date       TEXT NOT NULL,                   -- YYYY-MM-DD, the real JST day
   time       TEXT NOT NULL,                   -- HH:MM, the real JST clock
   channels   TEXT NOT NULL,                   -- "TOKYO MX・BS11"
+  airings    TEXT,                            -- every station, of any region: [["TOKYO MX", "2027-01-08 00:00"], ...]; NULL = on `channels` at date / time
   url        TEXT,
   paid       INTEGER NOT NULL DEFAULT 0,      -- 1 = needs a ticket or a membership
   origin     TEXT NOT NULL DEFAULT 'auto',    -- auto (`special`) | nicolive | manual

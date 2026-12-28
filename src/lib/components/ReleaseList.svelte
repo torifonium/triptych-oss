@@ -8,6 +8,9 @@
     updateRelease,
   } from '../db/store';
   import { formatReleaseDate } from '../dates';
+  import { nearbyBroadcasts } from '../stations';
+  import { stationState } from '../stations.svelte';
+  import StationLine from './StationLine.svelte';
   import {
     buildEditionReleaseView,
     isStreamStarted,
@@ -43,7 +46,11 @@
   const view = $derived(buildEditionReleaseView(releases, edition.mediaType, today));
   const band = $derived(nextEpisodeBand(view.nextEpisodes, today, now));
   const casts = $derived(
-    edition.mediaType === 'anime' ? upcomingBroadcastSlots(edition.syncHints?.broadcasts, now) : [],
+    edition.mediaType === 'anime' ? upcomingBroadcastSlots(edition.syncHints?.broadcasts, now, stationState.info) : [],
+  );
+  // 番組表にあるのが、ほかの地域の局の放送だけ
+  const onlyElsewhere = $derived(
+    !!edition.syncHints?.broadcasts?.some((b) => !b.isStreaming) && !nearbyBroadcasts(edition.syncHints.broadcasts, stationState.info).some((b) => !b.isStreaming),
   );
   const streamRows = $derived(view.streams.map((s) => s.release));
   // 本の「次の巻」は帯に上げ、予定の一覧からは外す（同じ巻を2度出さない）
@@ -278,12 +285,9 @@
 
       {#if casts.length > 0}
         <ul class="casts" aria-label="放送局と時刻">
-          {#each casts as cast, i (`${cast.channel}|${cast.date}|${cast.time}|${i}`)}
+          {#each casts as cast (`${cast.date}|${cast.time}|${cast.isStreaming}`)}
             <li class="cast">
-              <span class="cast-ch">{cast.channel}</span>
-              {#if cast.others > 0}
-                <span class="cast-others">ほか{cast.others}局</span>
-              {/if}
+              <StationLine stations={cast.stations} />
               {#if cast.isStreaming}
                 <span class="tag">配信</span>
               {/if}
@@ -291,6 +295,10 @@
             </li>
           {/each}
         </ul>
+      {/if}
+
+      {#if onlyElsewhere}
+        <p class="note">{stationState.info.area}で見られる局の放送は、番組表に載っていません</p>
       {/if}
 
       {#if streamRows.length > 0}
@@ -501,19 +509,6 @@
     border-bottom: 1px solid var(--line);
     font-size: 0.75rem;
     min-width: 0;
-  }
-  .cast-ch {
-    min-width: 0;
-    flex: 0 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-  }
-  .cast-others {
-    font-size: 0.6875rem;
-    color: var(--muted);
-    white-space: nowrap;
   }
   .cast-when {
     margin-left: auto;

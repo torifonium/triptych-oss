@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from ..catalog.dto import FilmTicket
+from ..catalog.dto import FilmTicket, SpecialProgramme, StationAiring
 
 
 class Moment(BaseModel):
@@ -46,7 +46,9 @@ class WatchItem(BaseModel):
     clusterId: Optional[str] = None
     title: str
     cover: Optional[str] = None
-    firstBroadcast: Optional[Moment] = None
+    firstBroadcast: Optional[Moment] = None  # in the user's area once the programme table has it
+    stations: list[StationAiring] = Field(default_factory=list)  # where the first episode can be seen in the user's area
+    specials: list[SpecialProgramme] = Field(default_factory=list)  # of the work, still to come before the first episode
     reserveFrom: Optional[str] = None
     finalEpisode: Optional[FinalEpisode] = None
     episodes: Optional[int] = None

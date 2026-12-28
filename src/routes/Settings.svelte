@@ -2,7 +2,9 @@
   import { onDestroy, onMount } from 'svelte';
   import { fetchWatch, saveWatchSettings, sendTestNotification } from '../lib/watch/api';
   import type { WatchSettings } from '../lib/watch/types';
+  import AreaSetting from '../lib/components/AreaSetting.svelte';
   import TheaterList from '../lib/components/TheaterList.svelte';
+  import { route } from '../lib/router.svelte';
   import { DISCOUNTS, discountRule, toggleDiscount } from '../lib/watch/discounts';
   import { reloadFeatures, subscribeFeatures, type Features } from '../lib/features';
   import {
@@ -35,6 +37,7 @@
     Upload,
     type LucideIcon,
     Clapperboard,
+    Tv,
   } from '@lucide/svelte';
   import { exportAll, importAll, getLastExportAt, PortabilityError } from '../lib/db/portability';
   import {
@@ -524,6 +527,11 @@
       discountNote = '切り替えられませんでした。collector につながっているか確かめてください。';
     }
   }
+
+  // 来期のアニメの「地域を変える」から来た時
+  onMount(() => {
+    if (route.query.at === 'tv') document.getElementById('tv')?.scrollIntoView({ block: 'start' });
+  });
 
   onMount(async () => {
     try {
@@ -1070,6 +1078,14 @@
         </div>
       </dl>
     </section>
+
+    {#if features.syoboi}
+      <!-- 見る地域（放送局のデータがある時だけ） -->
+      <section class="block" aria-labelledby="sec-tv" id="tv" style="scroll-margin-top: 5rem;">
+        {@render head(Tv, 'sec-tv', '放送', 'TV')}
+        <AreaSetting />
+      </section>
+    {/if}
 
     {#if anilist}
       <!-- 通知（「絶対見る」の作品だけ。公開版には付けられる作品が無い） -->

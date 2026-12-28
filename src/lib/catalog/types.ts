@@ -201,6 +201,20 @@ export interface SeasonSite {
   manualAt: string | null;
 }
 
+/** 見る地域の1局での放送。number は押す番号（'6ch'・'BS211'・'CS333'）。日時は放送日の書き方（24:30）。 */
+export interface StationAiring {
+  name: string;
+  number: string | null;
+  date: string;
+  time: string;
+}
+
+/** 第1話より前に放送する、その作品の特番。stations は1局以上。 */
+export interface SpecialProgramme {
+  label: string;
+  stations: StationAiring[];
+}
+
 export interface SeasonItem {
   entryId: string;
   clusterId: string | null;
@@ -229,6 +243,9 @@ export interface SeasonItem {
   reserveFrom?: string | null;
   /** 映画の前売り券（特典つきが先）。古い collector は返さない。 */
   tickets?: FilmTicket[];
+  /** 第1話を見る地域で放送する局（番組表に載る3週間前から）と、その前の特番。古い collector は返さない。 */
+  stations?: StationAiring[];
+  specials?: SpecialProgramme[];
 }
 
 /** これから公開されるアニメ映画（日の決まったものが先）。 */

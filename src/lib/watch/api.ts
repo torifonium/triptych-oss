@@ -1,6 +1,7 @@
 // 絶対見る・予約・通知の API（/api/watch）。古い collector（404）では空として扱う。
 
 import { diffDaysYmd } from '../dates';
+import type { FirstEpisode } from '../stations';
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api';
 import type { DiscountUse, RelatedFilm, TestNotificationResult, Theater, TicketMark, WatchItem, WatchPage, WatchReminder, WatchSettings, WatchTicket } from './types';
 
@@ -30,6 +31,8 @@ const normalizeItem = (i: Partial<WatchItem>): WatchItem => ({
   title: i.title ?? '',
   cover: i.cover ?? null,
   firstBroadcast: i.firstBroadcast ?? null,
+  stations: Array.isArray(i.stations) ? i.stations : [],
+  specials: Array.isArray(i.specials) ? i.specials : [],
   reserveFrom: i.reserveFrom ?? null,
   finalEpisode: i.finalEpisode ?? null,
   episodes: i.episodes ?? null,
@@ -104,6 +107,13 @@ export interface DueTask {
   /** 座席の予約の知らせだけ */
   theater: string | null;
   quiet: boolean;
+  /** 録画の予約の知らせだけ：第1話の局と、その前の特番 */
+  first: FirstEpisode | null;
+}
+
+/** 第1話の日時・局と、これからある放送前の特番。 */
+export function firstEpisode(item: Pick<WatchItem, 'firstBroadcast' | 'stations' | 'specials'>): FirstEpisode | null {
+  return item.firstBroadcast && { ...item.firstBroadcast, stations: item.stations, specials: item.specials };
 }
 
 export const taskKey = (t: Pick<DueTask, 'entryId' | 'kind' | 'ticket' | 'theater'>) => `${t.entryId}|${t.kind}|${t.ticket?.id ?? t.theater ?? ''}`;
@@ -127,6 +137,7 @@ export function pendingTasks(items: readonly WatchItem[]): DueTask[] {
         ticket: item.tickets.find((t) => t.id === r.ticketId) ?? null,
         theater: r.theater ?? null,
         quiet: r.quiet === true,
+        first: r.kind === 'reserve' ? firstEpisode(item) : null,
       });
     }
   }

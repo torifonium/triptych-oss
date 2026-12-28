@@ -10,6 +10,8 @@ const item = (over: Partial<WatchItem> = {}): WatchItem => ({
   title: '作品',
   cover: null,
   firstBroadcast: { date: '2027-01-03', time: '24:00' },
+  stations: [{ name: 'TOKYO MX', number: '9ch', date: '2027-01-03', time: '24:00' }],
+  specials: [],
   reserveFrom: '2026-12-27',
   finalEpisode: null,
   episodes: 12,
@@ -26,6 +28,10 @@ const item = (over: Partial<WatchItem> = {}): WatchItem => ({
 });
 
 describe('watchCalendarReminders', () => {
+  it('録画の予約の知らせには、第1話の局と番号を添える', () => {
+    expect(watchCalendarReminders([item()]).map((r) => [r.kind, r.first?.stations[0].number])).toEqual([['reserve-open', '9ch'], ['reserve-last', '9ch'], ['clear', undefined]]);
+  });
+
   it('予約開始・初回（予約しめきり）・連続録画を消す日を出す', () => {
     const list = watchCalendarReminders([item()]);
     expect(list.map((r) => [r.date, r.kind, r.label])).toEqual([
@@ -101,6 +107,13 @@ describe('markedReserveReminders', () => {
   it('印のあるアニメの未来の放送開始の7日前に、小さく予約開始', () => {
     const [r] = run([start()], edition());
     expect(r).toMatchObject({ date: '2027-01-03', label: '予約開始', muted: true, title: '題名' });
+  });
+  it('見る地域の第1話が番組表にあれば、その7日前に、局を添えて', () => {
+    const broadcasts = [{ channel: 'TOKYO MX', date: '2027-01-14', time: '24:00', isStreaming: false, episode: 1 }];
+    const info = { area: '東京都', areas: [], numbers: { 'TOKYO MX': '9ch' }, local: [], elsewhere: [], pay: [] };
+    const e = edition({ syncHints: { broadcasts } });
+    const [r] = markedReserveReminders([start()], new Map([[e.id, e]]), works, new Set(), '2026-12-09', info);
+    expect([r.date, r.first?.stations[0].number]).toEqual(['2027-01-07', '9ch']);
   });
   it('絶対見る・印なし・過去・放送開始でないものは出さない', () => {
     expect(run([start()], edition(), new Set(['anilist:1']))).toEqual([]);

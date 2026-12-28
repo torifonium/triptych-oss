@@ -6,7 +6,9 @@ import { displayReleaseLabel } from '../components/labels';
 import { compareReleases } from '../components/release-view';
 import { addDaysYmd, diffDaysYmd } from '../dates';
 import type { Edition, Release, Work } from '../db/schema';
-import { md, reserveDeadline } from './api';
+import type { FirstEpisode } from '../stations';
+import type { StationAiring } from '../catalog/types';
+import { firstEpisode, md, reserveDeadline } from './api';
 import type { WatchItem } from './types';
 
 export interface Favorite {
@@ -23,12 +25,16 @@ export interface Favorite {
   days: number | null;
   /** 予約のしめきりが今日 */
   deadlineToday: boolean;
+  /** これから始まる作品の第1話（日付・局・放送前の特番） */
+  first: FirstEpisode | null;
+  /** 次の話を見る地域で放送する局 */
+  stations: StationAiring[];
 }
 
 /** 「1/5 24:00」 */
-const at = (date: string, time?: string | null) => `${md(date)}${time ? ` ${time}` : ''}`;
+export const at = (date: string, time?: string | null) => `${md(date)}${time ? ` ${time}` : ''}`;
 
-type Next = Pick<Favorite, 'label' | 'when' | 'days'> & Partial<Pick<Favorite, 'note' | 'deadlineToday'>>;
+type Next = Pick<Favorite, 'label' | 'when' | 'days'> & Partial<Pick<Favorite, 'note' | 'deadlineToday' | 'first' | 'stations'>>;
 
 /** 映画：前売り券の発売（特典つきだけ）・座席の予約開始・公開のうち、いちばん近いもの。 */
 function nextOfFilm(item: WatchItem, today: string): Next {
@@ -86,15 +92,18 @@ export function favorites(
   works: readonly Work[],
   today: string,
   date = today,
+  stationsOf: (release: Release, edition: Edition) => StationAiring[] = () => [],
 ): Favorite[] {
   const out: Favorite[] = [];
   const add = (base: Pick<Favorite, 'id' | 'title' | 'cover' | 'href'>, next: Next | null) => {
-    if (next) out.push({ note: null, deadlineToday: false, ...base, ...next });
+    if (next) out.push({ note: null, deadlineToday: false, first: null, stations: [], ...base, ...next });
   };
 
   for (const item of watch) {
     const href = item.clusterId ? `#/catalog/${encodeURIComponent(item.clusterId)}` : '#/season';
-    add({ id: item.entryId, title: item.title, cover: item.cover, href }, item.film ? nextOfFilm(item, date) : nextOfWatch(item, today));
+    const next = item.film ? nextOfFilm(item, date) : nextOfWatch(item, today);
+    const first = firstEpisode(item);
+    add({ id: item.entryId, title: item.title, cover: item.cover, href }, next && first && first.date >= today ? { ...next, first } : next);
   }
 
   const watched = new Set(watch.map((item) => item.entryId));
@@ -117,6 +126,7 @@ export function favorites(
         note: badge?.note ?? null,
         when: at(release.date, release.time),
         days: diffDaysYmd(release.date, day),
+        stations: stationsOf(release, edition),
       });
     } else if (edition.mediaType === 'anime' && !releases.some((r) => r.editionId === edition.id)) {
       // 印を付けた直後と、取りに行けなかった時。押した反応だけ先に見せる

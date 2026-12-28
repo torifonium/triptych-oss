@@ -5,6 +5,7 @@ import type { Edition, Release, Work } from '../db/schema';
 import { displayReleaseLabel } from '../components/labels';
 import { airingInstant } from '../components/onair';
 import { startedStreamServices } from '../components/release-history';
+import { episodeStations, NO_STATIONS, stationsText, type StationInfo } from '../stations';
 import { precisionOf, trackedReleases } from '../components/release-view';
 
 /** 書き出す期間（今日から60日分）。 */
@@ -120,13 +121,15 @@ export interface IcsSource {
   /** JST の今日（YYYY-MM-DD）。 */
   today: string;
   days?: number;
+  /** 見る地域の局と番号。 */
+  stations?: StationInfo;
 }
 
 /**
  * 書き出す予定: 追跡中 Edition の日精度の Release のうち、今日から days 日分（配信中のサービスの次回の配信は除く）。
  * 放送の話には、同じ日時の番組（しょぼかる）の局名と配信サービスを DESCRIPTION に添える。
  */
-export function icsEventsFor({ releases, editions, works, today, days = ICS_DAYS }: IcsSource): IcsEvent[] {
+export function icsEventsFor({ releases, editions, works, today, days = ICS_DAYS, stations = NO_STATIONS }: IcsSource): IcsEvent[] {
   const last = addDaysYmd(today, days - 1);
   const streaming = startedStreamServices(releases, today);
 
@@ -150,12 +153,12 @@ export function icsEventsFor({ releases, editions, works, today, days = ICS_DAYS
         const programs = (edition?.syncHints?.broadcasts ?? []).filter(
           (b) => b.date === release.date && b.time === release.time,
         );
-        const channels = unique(programs.filter((b) => !b.isStreaming).map((b) => b.channel));
+        const onAir = episodeStations(release, edition, stations);
         const services = unique([
           ...(streaming.get(release.editionId) ?? []),
           ...programs.filter((b) => b.isStreaming).map((b) => b.channel),
         ]);
-        if (channels.length > 0) lines.push(`放送: ${channels.join('・')}`);
+        if (onAir.length > 0) lines.push(`放送: ${stationsText(onAir, release)}`);
         if (services.length > 0) lines.push(`配信: ${services.join('・')}`);
       }
       return releaseToIcsEvent(release, summary, lines.length > 0 ? lines.join('\n') : undefined);

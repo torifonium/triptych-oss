@@ -4,6 +4,8 @@ import { addDaysYmd } from '../dates';
 import type { Edition, Release, Work } from '../db/schema';
 import { editionMark } from '../marks';
 import { bonusText } from '../watch/tickets';
+import { firstStations, NO_STATIONS, type FirstEpisode, type StationInfo } from '../stations';
+import { firstEpisode } from '../watch/api';
 import type { WatchItem } from '../watch/types';
 
 export type CalendarReminderKind = 'reserve-open' | 'reserve-last' | 'clear' | 'reserve-soft' | 'ticket' | 'ticket-last' | 'seat' | 'film';
@@ -20,6 +22,8 @@ export interface CalendarReminder {
   href: string;
   /** 印だけの作品の予約開始、済んだ知らせ。薄く出す。 */
   muted: boolean;
+  /** 録画の予約の知らせだけ：第1話の局 */
+  first?: FirstEpisode | null;
 }
 
 const LABELS: Record<CalendarReminderKind, string> = {
@@ -44,7 +48,7 @@ export function watchCalendarReminders(items: readonly WatchItem[]): CalendarRem
     const clear = item.reminders.find((r) => r.kind === 'clear');
     const reserved = reserve?.state === 'done';
     if (item.reserveFrom) {
-      out.push({ ...base, id: `${item.entryId}|open`, date: item.reserveFrom, time: null, kind: 'reserve-open', label: LABELS['reserve-open'], muted: reserved });
+      out.push({ ...base, id: `${item.entryId}|open`, date: item.reserveFrom, time: null, kind: 'reserve-open', label: LABELS['reserve-open'], muted: reserved, first: firstEpisode(item) });
     }
     if (item.firstBroadcast) {
       out.push({
@@ -55,6 +59,7 @@ export function watchCalendarReminders(items: readonly WatchItem[]): CalendarRem
         kind: 'reserve-last',
         label: LABELS['reserve-last'],
         muted: reserved,
+        first: firstEpisode(item),
       });
     }
     if (clear) {
@@ -88,6 +93,7 @@ export function markedReserveReminders(
   works: ReadonlyMap<string, Pick<Work, 'title'>>,
   watchedEntryIds: ReadonlySet<string>,
   today: string,
+  info: StationInfo = NO_STATIONS,
 ): CalendarReminder[] {
   const out: CalendarReminder[] = [];
   for (const release of releases) {
@@ -96,9 +102,12 @@ export function markedReserveReminders(
     // 映画は録画の予約が無い（format は同期で入る）
     if (!edition || edition.mediaType !== 'anime' || edition.syncHints?.format === 'MOVIE' || !editionMark(edition.status)) continue;
     if (anilistEntryIds(edition).some((id) => watchedEntryIds.has(id))) continue;
+    // 見る地域の第1話が分かれば、そこから数える（AniList の日は先行配信やほかの地域のことがある）
+    const stations = info.area ? firstStations(edition, info) : [];
     out.push({
       id: `${release.id}|soft`,
-      date: addDaysYmd(release.date, -7),
+      date: addDaysYmd(stations[0]?.date ?? release.date, -7),
+      first: stations.length > 0 ? { date: stations[0].date, time: stations[0].time, stations, specials: [] } : null,
       time: null,
       kind: 'reserve-soft',
       label: LABELS['reserve-soft'],

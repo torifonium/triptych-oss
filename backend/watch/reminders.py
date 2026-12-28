@@ -11,7 +11,7 @@ import sqlite3
 from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
-from ..catalog.dto import FilmTicket
+from ..catalog.dto import FilmTicket, SpecialProgramme, StationAiring
 from ..timeutil import JST, jst_date_from_iso, today_jst
 from .dto import FinalEpisode, Moment, NextEpisode, RelatedFilm, Theater, WatchItem, WatchReminder, WatchTicket
 
@@ -37,11 +37,14 @@ def is_film(row: dict[str, Any]) -> bool:
     return row.get("format") == "MOVIE"
 
 
-def first_broadcast(row: dict[str, Any]) -> Optional[Moment]:
-    """The first episode's airing: the harvested next airing while it is still episode 1, else the start day.
+def first_broadcast(row: dict[str, Any], stations: Sequence[StationAiring] = ()) -> Optional[Moment]:
+    """The first episode's airing in the user's area. Before the programme table has it (three weeks ahead): AniList's
+    next airing while it is still episode 1, else the start day. AniList's may be a stream's, or another region's.
     None for a film: it opens in theaters, there is nothing to record."""
     if is_film(row):
         return None
+    if stations:
+        return Moment(date=stations[0].date, time=stations[0].time)
     upcoming = (row.get("extra") or {}).get("nextAiringEpisode")
     if isinstance(upcoming, dict) and _day(upcoming.get("date")):
         episode = upcoming.get("episode")
@@ -147,12 +150,14 @@ def build_item(
     tickets: Iterable[FilmTicket] = (),
     marks: Mapping[str, str] = {},
     theaters: Sequence[Theater] = (),
+    stations: Sequence[StationAiring] = (),
+    specials: Sequence[SpecialProgramme] = (),
 ) -> WatchItem:
     """A watch-list entry from its catalog row (row_to_dict), its `watch` row and, for a film, its advance tickets."""
     today = today or today_jst()
     opens = row["start_date"] if is_film(row) and _day(row.get("start_date"), row.get("start_precision")) else None
     marked = [WatchTicket(**t.model_dump(), mark=marks.get(t.id)) for t in tickets]
-    first, final = first_broadcast(row), final_episode(row)
+    first, final = first_broadcast(row, stations), final_episode(row)
     start = reserve_from(first)
     reminders: list[WatchReminder] = []
     if first and start:
@@ -170,6 +175,8 @@ def build_item(
         title=row["title"],
         cover=row.get("cover"),
         firstBroadcast=first,
+        stations=[] if is_film(row) else list(stations),
+        specials=list(specials),
         reserveFrom=start,
         finalEpisode=final,
         episodes=row.get("episodes"),
@@ -244,7 +251,7 @@ def load_items(today: Optional[str] = None) -> list[WatchItem]:
     """The watch list joined with the catalog (entries that left the catalog are skipped), due ones first."""
     from . import store
     from ..api.catalog import _open
-    from ..catalog import db
+    from ..catalog import db, programmes
     from ..catalog import tickets as film_tickets
 
     watched = store.all_watch()
@@ -259,8 +266,15 @@ def load_items(today: Optional[str] = None) -> list[WatchItem]:
             list(watched),
         ).fetchall()
         tickets = film_tickets.load(conn, today)
+        area = store.area()
+        on_air = programmes.first_airings(conn, watched, area)
+        firsts = {r["id"]: first_broadcast(db.row_to_dict(r), on_air.get(r["id"], ())) for r in rows}
+        specials = programmes.specials_before(conn, firsts, area, today)
     items = [
-        build_item(db.row_to_dict(r), watched[r["id"]], today, tickets=tickets.get(r["id"], ()), marks=ticket_marks, theaters=theaters)
+        build_item(
+            db.row_to_dict(r), watched[r["id"]], today, tickets=tickets.get(r["id"], ()), marks=ticket_marks, theaters=theaters,
+            stations=on_air.get(r["id"], ()), specials=specials.get(r["id"], ()),
+        )
         for r in rows
     ]
     items.sort(key=lambda i: (not any(r.state == "due" and not r.quiet for r in i.reminders), min((r.from_ for r in i.reminders), default="9999"), i.entryId))

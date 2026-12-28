@@ -21,6 +21,7 @@
   import ClampText from '../lib/components/ClampText.svelte';
   import Cover from '../lib/components/Cover.svelte';
   import FilmTickets from '../lib/components/FilmTickets.svelte';
+  import FirstEpisodeLines from '../lib/components/FirstEpisodeLines.svelte';
   import MarkButtons from '../lib/components/MarkButtons.svelte';
   import { todayJst } from '../lib/dates';
   import { listEditions } from '../lib/db/store';
@@ -39,6 +40,7 @@
   import WatchToggle from '../lib/components/WatchToggle.svelte';
   import { addWatch, fetchWatch, removeWatch, reserveStatus } from '../lib/watch/api';
   import { loadWatchState } from '../lib/watch/state.svelte';
+  import { stationState } from '../lib/stations.svelte';
   import type { TicketMark, WatchItem } from '../lib/watch/types';
 
   // films: 期で分けず、これから公開されるアニメ映画の全部（前売り券つき）
@@ -284,6 +286,8 @@
     <p class="text-[11px]" style="color: var(--muted);" aria-live="polite">
       <span class="mono">{page.items.length}</span> 作品{#if page.collectedAt}
         · {when === 'films' ? '前売り券を見た日' : 'PV 収集'} <span class="mono">{manualDate(page.collectedAt)}</span>{/if}
+      {#if when !== 'films' && page.items.some((i) => i.stations?.length)}
+        · 局と番号は{stationState.info.area || '見る地域'}のもの（<a class="link" href="#/settings?at=tv">地域を変える</a>）{/if}
     </p>
     <p class="sr-only" role="status">{message}</p>
     {#if message}<p class="text-[11px]" style="color: var(--muted);" aria-hidden="true">{message}</p>{/if}
@@ -303,7 +307,8 @@
           {#each group.items as item (item.entryId)}
             {@const vids = splitVideos(item.videos)}
             {@const line = broadcastLine(item)}
-            {@const reserve = item.format === 'MOVIE' ? null : reserveStatus(item.reserveFrom ?? null, firstOf(item), today, watchItems.get(item.entryId) ?? null)}
+            {@const first = firstOf(item)}
+            {@const reserve = item.format === 'MOVIE' ? null : reserveStatus(item.reserveFrom ?? null, first, today, watchItems.get(item.entryId) ?? null)}
             {@const source = sourceMaterialLabel(item.sourceMaterial)}
             {@const genres = genreLabels(item.genres ?? [], item.tags ?? [], 5)}
             <article class="card">
@@ -311,7 +316,6 @@
                 <Cover src={item.cover} title={item.title} mediaType="anime" size="s" />
                 <div class="info">
                   <h3 class="text-sm font-medium" style="overflow-wrap: anywhere;">{item.title}</h3>
-                  {#if line}<p class="text-[11px] mono">{line}</p>{/if}
                   {#if reserve}
                     <!-- 予約の札。黄は「今日がしめきり」だけ、ほかは印と言葉で状態を出す -->
                     <p class="reserve {reserve.kind}" class:today={reserve.kind === 'open' && reserve.today} data-testid="reserve-line">
@@ -321,6 +325,9 @@
                       <span>{reserve.text}</span>
                     </p>
                   {/if}
+                  {#if item.format !== 'MOVIE' && first}
+                    <FirstEpisodeLines first={{ ...first, stations: item.stations ?? [], specials: item.specials ?? [] }} />
+                  {:else if line}<p class="text-[11px] mono">{line}</p>{/if}
                   <p class="text-[11px]" style="color: var(--muted);">
                     {[item.studios.join('・'), source && `原作 ${source}`].filter(Boolean).join(' · ')}
                   </p>

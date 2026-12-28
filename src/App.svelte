@@ -27,6 +27,7 @@
   import { subscribeFeatures, waitForFeatures, type Features } from './lib/features'
   import { GUIDE_IDS, guideFor, type GuideId } from './lib/guide'
   import { loadWatchState } from './lib/watch/state.svelte'
+  import { loadStations } from './lib/stations.svelte'
   import { liveQuery } from 'dexie'
   import { db, type Edition, type Release } from './lib/db/schema'
   import { listEditions, listReleases } from './lib/db/store'
@@ -90,9 +91,13 @@
 
     // 同期（時間がかかる）を待たずに走らせる。Work の origin・catalogId と、表紙の無い文庫・漫画にだけ書く（同期はアニメの表紙だけ。表紙は空の時だけトランザクションで入れる）
     void backfillOrigins()
+    void loadStations()
     await restoreLastSync()
     // 自動同期の前に collector の機能（AniList の有無）を知る。まだ起動中なら待ち、つながったら「やること」も読み直す。つながらなくても有効のまま進む
-    if (await waitForFeatures()) void loadWatchState()
+    if (await waitForFeatures()) {
+      void loadWatchState()
+      void loadStations()
+    }
     if (autoSyncPlan(preferences.get('autoSync')).onLaunch) await autoSync()
     launched = true
   })

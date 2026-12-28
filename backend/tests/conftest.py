@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.catalog import db
+from backend.watch import store
 
 
 @pytest.fixture(scope="session")
@@ -25,6 +26,12 @@ def _missing_catalog(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def _no_real_catalog(monkeypatch, _missing_catalog):
     monkeypatch.setenv(db.DB_ENV_VAR, str(_missing_catalog))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_settings(monkeypatch, tmp_path):
+    """The user's own area and must-watch list (local/watch.db) stay out of the tests."""
+    monkeypatch.setattr(store, "LOCAL_DIR", tmp_path / "local")
 
 
 @pytest.fixture(autouse=True)

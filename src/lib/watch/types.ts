@@ -1,5 +1,7 @@
 // Watch API shapes (`/api/watch`). Mirrors backend/watch/dto.py.
 
+import type { SpecialProgramme, StationAiring } from '../catalog/types';
+
 export interface WatchDate {
   date: string; // YYYY-MM-DD（放送日の書き方。24:30 などの時刻は time）
   time: string | null;
@@ -58,7 +60,10 @@ export interface WatchItem {
   clusterId: string | null;
   title: string;
   cover: string | null;
+  /** 番組表に載ってからは、見る地域で最初に放送する局の日時 */
   firstBroadcast: WatchDate | null;
+  stations: StationAiring[];
+  specials: SpecialProgramme[];
   reserveFrom: string | null;
   finalEpisode: { date: string; episode: number | null; estimated: boolean } | null;
   episodes: number | null;

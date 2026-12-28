@@ -743,13 +743,13 @@ def test_tv_programmes_join_the_start_of_their_work_or_stand_alone(tv_catalog, c
     body = get(client, **OCT)
     assert [(i["date"], i["time"], i["event"], i["title"], i["label"]) for i in body["items"]] == [
         ("2026-10-01", None, "season-start", "川の宿", "放送開始"),  # the stream, a week before the TV
-        ("2026-10-07", "23:00", "season-start", "川の宿", "テレビ放送開始（TOKYO MX・BS11）"),
-        ("2026-10-09", "21:00", "special", "空の宿", "放送直前特番（TOKYO MX・BS11）"),
-        ("2026-10-10", "00:30", "season-start", "海の宿", "第2期 放送開始（TOKYO MX・BS11）"),  # one line: the day before by the broadcast day
-        ("2026-10-10", "18:00", "special", "空の宿", "放送開始・第1〜7話 一挙放送（TOKYO MX・BS11）"),
-        ("2026-10-20", "20:54", "tv-film", "劇場版 谷の宿 冬", "テレビ放送（TOKYO MX・BS11）"),  # the film's own title, not the series'
-        ("2026-10-21", "08:00", "special", "町の宿", "1時間スペシャル（TOKYO MX・BS11）"),
-        ("2026-10-31", "21:00", "special", "山の宿", "山の宿 月夜の章（TOKYO MX・BS11）"),  # a row without a format
+        ("2026-10-07", "23:00", "season-start", "川の宿", "テレビ放送開始（TOKYO MX 9ch・BS11 BS211）"),
+        ("2026-10-09", "21:00", "special", "空の宿", "放送直前特番（TOKYO MX 9ch・BS11 BS211）"),
+        ("2026-10-10", "00:30", "season-start", "海の宿", "第2期 放送開始（TOKYO MX 9ch・BS11 BS211）"),  # one line: the day before by the broadcast day
+        ("2026-10-10", "18:00", "special", "空の宿", "放送開始・第1〜7話 一挙放送（TOKYO MX 9ch・BS11 BS211）"),
+        ("2026-10-20", "20:54", "tv-film", "劇場版 谷の宿 冬", "テレビ放送（TOKYO MX 9ch・BS11 BS211）"),  # the film's own title, not the series'
+        ("2026-10-21", "08:00", "special", "町の宿", "1時間スペシャル（TOKYO MX 9ch・BS11 BS211）"),
+        ("2026-10-31", "21:00", "special", "山の宿", "山の宿 月夜の章（TOKYO MX 9ch・BS11 BS211）"),  # a row without a format
     ]
     by_title = {i["title"]: i for i in body["items"]}
     assert (by_title["空の宿"]["entryId"], by_title["海の宿"]["entryId"]) == ("syoboi:902", "anilist:1")

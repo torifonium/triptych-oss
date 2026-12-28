@@ -489,7 +489,7 @@ async function syncSyoboi(edition: Edition, work: Work | undefined, ctx: SyncCon
   }
 }
 
-const MAX_BROADCASTS = 8;
+const BROADCASTS_PER_STATION = 3;
 const CLOCK_RE = /^(\d{1,2}):(\d{2})$/;
 
 /** '25:30' -> 分（1530）。朝5時区切りなので 24 時以降もそのまま数える。形式が違えば undefined。 */
@@ -499,7 +499,7 @@ function clockMinutes(time: string): number | undefined {
 }
 
 /**
- * しょぼかるの番組のうち今日（JST）以降を日時順に最大 8 件。
+ * しょぼかるの番組のうち今日（JST）以降を日時順に、1局につき最大 3 件。見る地域はあとから変えられるので、全国の局を残す。
  * 日付・時刻・局名が不正な枠は捨てる。1件も無ければ null（保存済みの番組を消す）。
  */
 function upcomingBroadcasts(programs: BroadcastDTO[], today: string): BroadcastHint[] | null {
@@ -515,7 +515,13 @@ function upcomingBroadcasts(programs: BroadcastDTO[], today: string): BroadcastH
     rows.push({ minutes, hint });
   }
   rows.sort((a, b) => a.hint.date.localeCompare(b.hint.date) || a.minutes - b.minutes);
-  return rows.length > 0 ? rows.slice(0, MAX_BROADCASTS).map((r) => r.hint) : null;
+  const kept = new Map<string, number>();
+  const hints = rows.flatMap(({ hint }) => {
+    const n = (kept.get(hint.channel) ?? 0) + 1;
+    kept.set(hint.channel, n);
+    return n <= BROADCASTS_PER_STATION ? [hint] : [];
+  });
+  return hints.length > 0 ? hints : null;
 }
 
 /** 配信中のサービスは「次回の配信」1件のローリング。日付は延期として記録せずに動かし、新着にしない。 */

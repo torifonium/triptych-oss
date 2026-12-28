@@ -35,7 +35,7 @@ def connect(path: Optional[Path | str] = None, *, create: bool = True) -> sqlite
 
 
 # Columns added after the first catalogs were built: CREATE TABLE IF NOT EXISTS leaves an old table as it was.
-_ADDED_COLUMNS = {"cluster_summary": (("origin", "TEXT"), ("novel_cover", "TEXT"), ("manga_cover", "TEXT")), "pv_sites": (("manual_at", "TEXT"), ("intro", "TEXT")), "tv_specials": (("paid", "INTEGER NOT NULL DEFAULT 0"),)}
+_ADDED_COLUMNS = {"cluster_summary": (("origin", "TEXT"), ("novel_cover", "TEXT"), ("manga_cover", "TEXT")), "pv_sites": (("manual_at", "TEXT"), ("intro", "TEXT")), "tv_specials": (("paid", "INTEGER NOT NULL DEFAULT 0"), ("airings", "TEXT"))}
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
@@ -46,6 +46,11 @@ def init_schema(conn: sqlite3.Connection) -> None:
             if name not in present:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
     conn.commit()
+
+
+def has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    """False on a catalog built before the column (or the table) existed: the API never alters the DB."""
+    return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
 
 
 def utc_now() -> str:

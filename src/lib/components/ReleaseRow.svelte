@@ -9,6 +9,9 @@
   import OnAirLamp from './OnAirLamp.svelte';
   import EpisodeBadge from './EpisodeBadge.svelte';
   import { releaseEpisodeBadge } from './episode';
+  import { episodeStations } from '../stations';
+  import { stationState } from '../stations.svelte';
+  import StationLine from './StationLine.svelte';
 
   let {
     release,
@@ -55,6 +58,7 @@
   // 札が「第N話」を言うので、ラベルが同じことだけなら札だけにする
   const labelIsEpisode = $derived(/^第\s*\d+\s*話$/.test(release.label.trim()));
   const services = $derived(release.kind === 'episode' ? streaming.join('・') : '');
+  const stations = $derived(episodeStations(release, edition, stationState.info));
   // 時刻の無い行に出す種類の言葉（timeOnly の時）
   const KIND_WORDS: Record<Release['kind'], string> = {
     volume: '発売',
@@ -108,6 +112,7 @@
         {/if}
       </span>
     {/if}
+    <StationLine {stations} lead={release} limit={2} />
   </span>
 </button>
 

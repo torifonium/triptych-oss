@@ -59,6 +59,7 @@
   } from '../lib/calendar/catalog-overlay';
   import { categoryCounts, countsByDate, daySections, endingReleasesFirst, filterCounts, nonZeroCounts } from '../lib/calendar/category';
   import { ICS_DAYS, buildIcs, icsEventsFor, icsFilename } from '../lib/calendar/ics';
+  import { stationState } from '../lib/stations.svelte';
   import { saveTextFile } from '../lib/calendar/download';
   import { markedReserveReminders, remindersByDate, watchCalendarReminders, type CalendarReminder } from '../lib/calendar/reminders';
   import { fetchWatch } from '../lib/watch/api';
@@ -161,6 +162,7 @@
         workMap,
         new Set(watchItems.map((i) => i.entryId)),
         today,
+        stationState.info,
       ),
     ];
   });
@@ -369,7 +371,7 @@
     if (view === 'month') {
       shown.push(...monthlyUndecided(allSplit.months, cursorYear, cursorMonth + 1), ...yearlyUndecided(allSplit.years, today));
     }
-    const marks = [...watchCalendarReminders(watchItems), ...markedReserveReminders(releases, editionMap, workMap, new Set(watchItems.map((i) => i.entryId)), today)];
+    const marks = [...watchCalendarReminders(watchItems), ...markedReserveReminders(releases, editionMap, workMap, new Set(watchItems.map((i) => i.entryId)), today, stationState.info)];
     return filterCounts(categoryCounts(shown, overlayAll.filter((e) => inRange(e.date)), editionMap, marks.filter((r) => inRange(r.date))));
   });
 
@@ -387,7 +389,7 @@
   // ---------------------------------------------------------------------------
 
   function exportIcs() {
-    const events = icsEventsFor({ releases, editions: editionMap, works: workMap, today });
+    const events = icsEventsFor({ releases, editions: editionMap, works: workMap, today, stations: stationState.info });
     if (events.length === 0) {
       exportNote = `今日から${ICS_DAYS}日の予定がありません`;
       return;

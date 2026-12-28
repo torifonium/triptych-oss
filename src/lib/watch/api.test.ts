@@ -38,7 +38,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const w = (id: string, reminders: WatchItem['reminders']): WatchItem => ({
-  entryId: id, clusterId: null, title: id, cover: null, firstBroadcast: null, reserveFrom: null,
+  entryId: id, clusterId: null, title: id, cover: null, firstBroadcast: null, stations: [], specials: [], reserveFrom: null,
   finalEpisode: null, episodes: null, film: false, releaseDate: null, nextEpisode: null, reservedAt: null, clearedAt: null, tickets: [], reminders,
 });
 

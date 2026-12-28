@@ -5,9 +5,13 @@
   import type { Edition, Release, Work } from '../db/schema';
   import { listEditions, listReleases, listWorks } from '../db/store';
   import { subscribeFeatures } from '../features';
-  import { favorites } from '../watch/favorites';
+  import { at, favorites } from '../watch/favorites';
   import { watchState } from '../watch/state.svelte';
+  import { episodeStations } from '../stations';
+  import { stationState } from '../stations.svelte';
   import Cover from './Cover.svelte';
+  import FirstEpisodeLines from './FirstEpisodeLines.svelte';
+  import StationLine from './StationLine.svelte';
   import { broadcastDayJst } from './onair';
   import RelatedFilms from './RelatedFilms.svelte';
 
@@ -26,7 +30,9 @@
 
   let anilist = $state(true);
   $effect(() => subscribeFeatures((f) => (anilist = f.anilist)));
-  const rows = $derived(favorites(watchState.items, ...library, broadcastDayJst(now), todayJst(now)));
+  const rows = $derived(
+    favorites(watchState.items, ...library, broadcastDayJst(now), todayJst(now), (release, edition) => episodeStations(release, edition, stationState.info)),
+  );
 </script>
 
 <aside class="rail" aria-labelledby="favorites-head">
@@ -42,13 +48,15 @@
             <span class="body">
               <span class="title">{row.title}</span>
               <span class="next">{row.label}{#if row.note}<span class="note">{row.note}</span>{/if}</span>
-              {#if row.when}<span class="next mono">{row.when}</span>{/if}
+              {#if row.when && !(row.first && row.when === at(row.first.date, row.first.time))}<span class="next mono">{row.when}</span>{/if}
             </span>
             <span class="days" class:soon={row.days !== null && row.days <= 3} class:deadline={row.deadlineToday}>
               {#if row.days === null}<span aria-hidden="true">—</span>
               {:else if row.days === 0}今日
               {:else}<small>あと</small><span class="mono n">{row.days}</span><small>日</small>{/if}
             </span>
+            {#if row.first}<span class="air"><FirstEpisodeLines first={row.first} compact /></span>
+            {:else if row.stations.length > 0}<span class="air"><StationLine stations={row.stations} limit={2} /></span>{/if}
           </a>
         </li>
       {/each}
@@ -71,8 +79,9 @@
   }
   .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.625rem;
+    gap: 0.25rem 0.625rem;
     padding: 0.5rem 0.25rem;
     border-bottom: 1px solid var(--line);
     color: inherit;
@@ -98,6 +107,11 @@
     font-weight: 500;
     line-height: 1.4;
     overflow-wrap: anywhere;
+  }
+  /* 局名と番号は、欄の幅いっぱいに（表紙の右では切れる） */
+  .air {
+    flex-basis: 100%;
+    min-width: 0;
   }
   .next,
   .empty {

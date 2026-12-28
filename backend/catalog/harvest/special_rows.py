@@ -18,7 +18,7 @@ def replace_coming(conn: sqlite3.Connection, origin: str, now: datetime, rows: l
     with conn:
         conn.execute("DELETE FROM tv_specials WHERE origin = ? AND date || ' ' || time >= ?", (origin, f"{now.astimezone(JST):%Y-%m-%d %H:%M}"))
         conn.executemany(
-            "INSERT OR REPLACE INTO tv_specials (id, entry_id, kind, title, label, date, time, channels, url, paid, origin, found_at) "
-            "VALUES (:id, :entry_id, :kind, :title, :label, :date, :time, :channels, :url, :paid, :origin, :found_at)",
-            [{"paid": 0, **row, "origin": origin, "found_at": found_at} for row in rows],
+            "INSERT OR REPLACE INTO tv_specials (id, entry_id, kind, title, label, date, time, channels, airings, url, paid, origin, found_at) "
+            "VALUES (:id, :entry_id, :kind, :title, :label, :date, :time, :channels, :airings, :url, :paid, :origin, :found_at)",
+            [{"paid": 0, "airings": None, **row, "origin": origin, "found_at": found_at} for row in rows],
         )

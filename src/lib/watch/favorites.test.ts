@@ -11,6 +11,8 @@ const watch = (over: Partial<WatchItem>): WatchItem => ({
   title: '作品',
   cover: null,
   firstBroadcast: null,
+  stations: [],
+  specials: [],
   reserveFrom: null,
   finalEpisode: null,
   episodes: null,
@@ -26,6 +28,14 @@ const reserve = (state: 'upcoming' | 'due' | 'done', from: string, until: string
 const only = (item: WatchItem) => favorites([item], [], [], [], TODAY)[0];
 
 describe('favorites: 絶対見る', () => {
+  it('これから始まる作品には、第1話の日付・局と放送前の特番を添える。始まった後は添えない', () => {
+    const stations = [{ name: 'TOKYO MX', number: '9ch', date: '2027-01-05', time: '24:00' }];
+    const specials = [{ label: '直前特番', stations: [{ ...stations[0], date: '2027-01-02', time: '21:00' }] }];
+    const coming = { firstBroadcast: { date: '2027-01-05', time: '24:00' }, stations, specials, reminders: [reserve('upcoming', '2026-12-29', '2027-01-05')] };
+    expect(only(watch(coming))).toMatchObject({ label: '予約開始', days: 15, first: { date: '2027-01-05', time: '24:00', stations, specials } });
+    expect(only(watch({ ...coming, firstBroadcast: { date: '2026-12-07', time: '24:00' }, reminders: [], nextEpisode: { date: '2026-12-14', time: '24:00', episode: 2 } })).first).toBeNull();
+  });
+
   it('予約開始 → しめきり → 初回 → 次の話 → 連続録画を消す、の順に次の予定を出す', () => {
     const nextEpisode = { date: '2026-12-18', time: '24:00', episode: 1 };
     expect(only(watch({ reminders: [reserve('upcoming', '2026-12-29', '2027-01-05')] }))).toMatchObject({ label: '予約開始', when: '12/29', days: 15 });

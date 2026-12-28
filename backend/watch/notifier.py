@@ -48,8 +48,9 @@ def _when(item: WatchItem) -> str:
     first = item.firstBroadcast
     if not first:
         return ""
-    day = date_text(first.date)
-    return f"（初回 {day} {first.time}）" if first.time else f"（初回 {day}）"
+    lead = item.stations[0] if item.stations else None
+    station = f"{lead.name} {lead.number or ''}".strip() if lead else None
+    return f"（初回 {' '.join(filter(None, (date_text(first.date), first.time, station)))}）"
 
 
 def date_text(day: str) -> str:

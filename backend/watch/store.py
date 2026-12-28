@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..catalog.db import utc_now
+from ..catalog.stations import AREAS, DEFAULT_AREA
 from .dto import DiscountUse, Theater
 
 LOCAL_DIR = Path(__file__).resolve().parents[2] / "local"
@@ -139,6 +140,16 @@ def mac_notify() -> bool:
 
 def set_mac_notify(on: bool) -> None:
     set_setting("mac_notify", "1" if on else "0")
+
+
+def area() -> str:
+    """The prefecture whose stations are shown."""
+    saved = setting("area")
+    return saved if saved in AREAS else DEFAULT_AREA
+
+
+def set_area(name: str) -> None:
+    set_setting("area", name)
 
 
 def theaters() -> list[Theater]:

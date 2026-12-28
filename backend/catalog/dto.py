@@ -130,7 +130,7 @@ class CatalogEvent(BaseModel):
     event: CatalogEventType
     date: str  # YYYY-MM-DD (JST)
     time: Optional[str] = None  # HH:MM, JST, the real clock (not 24:30); only TV airings that have one
-    # 放送開始 / 第2期 放送開始 / 公開 / 2巻 / 第3話 / 第1〜7話 一挙放送（TOKYO MX）; "" for a book that only has the work's own title
+    # 放送開始 / 第2期 放送開始 / 公開 / 2巻 / 第3話 / 第1〜7話 一挙放送（TOKYO MX 9ch）; "" for a book that only has the work's own title
     label: str
     cover: Optional[str] = None
     popularity: int = 0
@@ -144,6 +144,22 @@ class CatalogEvent(BaseModel):
 class CatalogEventPage(BaseModel):
     items: list[CatalogEvent]
     truncated: bool  # more events than the limit: only the earliest ones are here
+
+
+class StationAiring(BaseModel):
+    """A programme on one station that can be seen in the user's area."""
+
+    name: str
+    number: Optional[str] = None  # what to press: 6ch / BS211 / CS333; None for a station without a known number
+    date: str  # YYYY-MM-DD, broadcast-day notation
+    time: str  # HH:MM, may be 24:30 style
+
+
+class SpecialProgramme(BaseModel):
+    """A special of the work still to come before the first episode."""
+
+    label: str
+    stations: list[StationAiring]
 
 
 class SeasonBroadcast(BaseModel):
@@ -208,6 +224,8 @@ class SeasonItem(BaseModel):
     episodes: Optional[int] = None  # total episodes when known
     reserveFrom: Optional[str] = None  # YYYY-MM-DD: a week before the first broadcast's day
     tickets: list[FilmTicket] = Field(default_factory=list)  # films only
+    stations: list[StationAiring] = Field(default_factory=list)  # where the first episode can be seen in the user's area
+    specials: list[SpecialProgramme] = Field(default_factory=list)
 
 
 class SeasonPage(BaseModel):

@@ -3,6 +3,7 @@
   import { BellRing } from '@lucide/svelte';
   import type { CalendarReminder } from '../calendar/reminders';
   import { displayReleaseTime } from '../dates';
+  import StationLine from './StationLine.svelte';
 
   let { reminder, dated = false }: { reminder: CalendarReminder; dated?: boolean } = $props();
 
@@ -17,6 +18,7 @@
   <span class="tag">{reminder.label}</span>
   <span class="title">{reminder.title}</span>
   {#if time?.time}<span class="mono at">{time.nextDay ? '翌' : ''}{time.time}</span>{/if}
+  {#if reminder.first}<StationLine stations={reminder.first.stations} lead={reminder.first} limit={2} />{/if}
 </a>
 
 <style>

@@ -297,36 +297,35 @@ describe('upcomingBroadcastSlots', () => {
     return { isStreaming: false, ...over };
   }
 
-  it('同じ日時の局を1行にまとめ、在京キー局を表に出して残りを数える', () => {
+  const tokyo = { area: '東京都', areas: [], numbers: { 日本テレビ: '4ch', BS日テレ: 'BS141', BS11: 'BS211', 'AT-X': 'CS333' }, local: [], elsewhere: ['STV札幌テレビ', '中京テレビ', '読売テレビ'], pay: ['AT-X'] };
+  const names = (slots: ReturnType<typeof upcomingBroadcastSlots>) => slots.map((s) => s.stations.map((x) => [x.name, x.number].filter(Boolean).join(' ')));
+
+  it('見る地域の局だけを、番号をつけて同じ日時ごとに1行にする', () => {
     const slots = upcomingBroadcastSlots(
       [
         hint({ channel: 'STV札幌テレビ', date: '2026-10-16', time: '23:00', episode: 51 }),
-        hint({ channel: '中京テレビ', date: '2026-10-16', time: '23:00', episode: 51 }),
+        hint({ channel: 'BS11イレブン', date: '2026-10-16', time: '23:00', episode: 51 }),
         hint({ channel: '日本テレビ', date: '2026-10-16', time: '23:00', episode: 51 }),
-        hint({ channel: '読売テレビ', date: '2026-10-16', time: '23:00', episode: 51 }),
+        hint({ channel: '読売テレビ', date: '2026-10-17', time: '23:00', episode: 51 }),
         hint({ channel: 'BS日テレ', date: '2026-10-18', time: '24:00' }),
       ],
       now,
+      tokyo,
     );
-    expect(slots).toEqual([
-      { channel: '日本テレビ', others: 3, date: '2026-10-16', time: '23:00', isStreaming: false },
-      { channel: 'BS日テレ', others: 0, date: '2026-10-18', time: '24:00', isStreaming: false },
-    ]);
+    expect(names(slots)).toEqual([['日本テレビ 4ch', 'BS11 BS211'], ['BS日テレ BS141']]);
+    expect(slots[1]).toMatchObject({ date: '2026-10-18', time: '24:00', isStreaming: false });
   });
 
-  it('キー局が無ければ局名の順で先頭、配信と放送は別の行', () => {
+  it('地域を読めていなければ全部の局を番号なしで。配信と放送は別の行', () => {
     const slots = upcomingBroadcastSlots(
       [
         hint({ channel: '中京テレビ', date: '2026-10-16', time: '23:00' }),
-        hint({ channel: 'STV札幌テレビ', date: '2026-10-16', time: '23:00' }),
+        hint({ channel: 'TBS', date: '2026-10-16', time: '23:00' }),
         hint({ channel: 'ABEMA', date: '2026-10-16', time: '23:00', isStreaming: true }),
       ],
       now,
     );
-    expect(slots.map((s) => [s.channel, s.others, s.isStreaming])).toEqual([
-      ['STV札幌テレビ', 1, false],
-      ['ABEMA', 0, true],
-    ]);
+    expect(names(slots)).toEqual([['TBS', '中京テレビ'], ['ABEMA']]);
   });
 
   it('まとめた後で先頭 limit 件', () => {
