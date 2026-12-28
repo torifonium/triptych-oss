@@ -205,7 +205,7 @@ export function officialLinks(detail: Pick<CatalogWorkDetail, 'entries'>, season
   const first = (key: 'officialSite' | 'x') => rows.map((e) => text(e.extra[key])).find((url) => isSafeHttpUrl(url));
   return [
     { text: '公式サイト', href: first('officialSite') },
-    { text: 'X', href: first('x') },
+    { text: 'X（Twitter）', href: first('x') },
   ].filter((link) => !!link.href);
 }
 

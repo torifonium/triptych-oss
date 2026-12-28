@@ -343,7 +343,7 @@
                     {/if}
                     {#if item.x}
                       <a href={item.x} target="_blank" rel="noopener noreferrer" class="link"
-                        >X<ExternalLink size={11} aria-hidden="true" /><span class="sr-only">（新しいタブ）</span></a
+                        >X（Twitter）<ExternalLink size={11} aria-hidden="true" /><span class="sr-only">（新しいタブ）</span></a
                       >
                     {/if}
                     {#if item.clusterId}

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import plistlib
+import subprocess
+import sys
 from datetime import datetime
 from typing import Any
 
@@ -338,6 +341,17 @@ def test_test_notification_reports_the_failure(api, monkeypatch):
 
 def test_real_send_never_runs_under_pytest():
     assert notifier.send("t", "b") == "notifications are off under pytest"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="built with macOS's own tools")
+def test_the_notice_app_is_built_once_under_our_name(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "LOCAL_DIR", tmp_path / "local")
+    app = notifier._app()
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    assert (info["CFBundleName"], info["CFBundleIdentifier"], "CFBundleIconName" in info) == ("triptych", "dev.torifo.triptych.notify", False)
+    assert subprocess.run(["codesign", "--verify", "--deep", str(app)]).returncode == 0
+    monkeypatch.setattr(notifier, "build_app", lambda *_: pytest.fail("built again"))
+    assert notifier._app() == app
     assert notifier.should_run() is False
 
 

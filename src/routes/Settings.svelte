@@ -1104,7 +1104,7 @@
           {#if testResult}
             <p class="note" role="status" style={testResult.ok ? '' : 'color: var(--fg); font-weight: 600;'}>{testResult.text}</p>
           {/if}
-          <p class="note">何も出ない時：Mac の「システム設定 → 通知 → スクリプトエディタ」を開き、通知を許可してください。</p>
+          <p class="note">通知を押すと triptych が開きます。はじめては右上に許可の確認が出るので、許可してからもう一度テスト通知を押してください。何も出ない時は、Mac の「システム設定 → 通知 → triptych」で許可してください。</p>
         {/if}
         {#if notifyNote}<p class="note" role="status">{notifyNote}</p>{/if}
       </section>

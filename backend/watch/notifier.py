@@ -1,4 +1,4 @@
-"""Mac notifications through `osascript`, and the loop that sends the due ones (every 10 minutes) and looks once a day
+"""Mac notifications through a small app of our own, and the loop that sends the due ones (every 10 minutes) and looks once a day
 at the official sites of the watched films for advance tickets (the catalog's own runs are weekly, and a sale is often
 announced only days ahead)."""
 
@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 import httpx
@@ -23,6 +25,8 @@ from .dto import WatchItem, WatchTicket
 
 INTERVAL_SECONDS = 600
 TICKET_CHECK_HOUR = 6  # JST; after the 5:30 catalog runs, before the first notices of the day (8:00)
+_APP_SCRIPT = Path(__file__).with_name("notify.applescript")
+_ICON = Path(__file__).resolve().parents[2] / "public" / "icon-512.png"
 _SCRIPT = ("on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run")
 
 
@@ -30,12 +34,49 @@ def available() -> bool:
     return sys.platform == "darwin" and shutil.which("osascript") is not None
 
 
+def build_app(app: Path, source: str) -> None:
+    """An app that shows a notice under triptych's name and icon, made with what macOS has. Raises when a step fails."""
+    run = lambda *args, **kw: subprocess.run(args, check=True, capture_output=True, timeout=60, **kw)  # noqa: E731
+    shutil.rmtree(app, ignore_errors=True)
+    run("osacompile", "-o", str(app), "-", input=source.encode())
+    contents = app / "Contents"
+    run("sips", "-s", "format", "icns", str(_ICON), "--out", str(contents / "Resources" / "droplet.icns"))
+    (contents / "Resources" / "Assets.car").unlink(missing_ok=True)  # with CFBundleIconName, it wins over the icon
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    info.pop("CFBundleIconName", None)
+    info.update(CFBundleIdentifier="dev.torifo.triptych.notify", CFBundleName="triptych", LSUIElement=True)
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    run("codesign", "--force", "--deep", "-s", "-", str(app))  # macOS refuses the notices of an unsigned app
+
+
+def _app() -> Path:
+    """The app, built the first time and when its script changes: macOS may ask for the permission again after a rebuild."""
+    app, built_from = store.LOCAL_DIR / "triptych-notify.app", store.LOCAL_DIR / "triptych-notify.applescript"
+    url = f"http://triptych.localhost:{os.environ.get('TRIPTYCH_PORT', '18000')}/"
+    source = _APP_SCRIPT.read_text(encoding="utf-8").replace("__URL__", url)
+    if not (app.is_dir() and built_from.is_file() and built_from.read_text(encoding="utf-8") == source):
+        store.LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+        build_app(app, source)
+        built_from.write_text(source, encoding="utf-8")
+    return app
+
+
 def send(title: str, body: str) -> Optional[str]:
-    """Shows a notification. Returns None on success, else why it did not show. Never runs under pytest."""
+    """Shows a notification. Returns None on success, else why it did not show. Never runs under pytest.
+
+    Pressing it opens triptych. One shown by `osascript` belongs to Script Editor and opens that: only when the app fails."""
     if "pytest" in sys.modules:
         return "notifications are off under pytest"
     if not available():
         return "osascript is not available here"
+    try:
+        app, notice = _app(), store.LOCAL_DIR / "notice.txt"
+        notice.write_text(f"{title}\n{body}", encoding="utf-8")
+        # -W: until the app has read the file and quit, so that the next notice does not take its place
+        subprocess.run(["open", "-g", "-W", "-a", str(app), str(notice)], check=True, capture_output=True, timeout=15)
+        return None
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"notifier: the app failed, using osascript: {exc}", file=sys.stderr)
     args = ["osascript", *(part for line in _SCRIPT for part in ("-e", line)), "--", title, body]
     try:
         done = subprocess.run(args, capture_output=True, text=True, timeout=15)
