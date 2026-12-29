@@ -5,7 +5,7 @@
   import type { Edition, Release, Work } from '../db/schema';
   import { listEditions, listReleases, listWorks } from '../db/store';
   import { subscribeFeatures } from '../features';
-  import { at, favorites } from '../watch/favorites';
+  import { at, countdownHead, favorites } from '../watch/favorites';
   import { watchState } from '../watch/state.svelte';
   import { episodeStations } from '../stations';
   import { stationState } from '../stations.svelte';
@@ -15,7 +15,7 @@
   import { broadcastDayJst } from './onair';
   import RelatedFilms from './RelatedFilms.svelte';
 
-  /** 1分ごとに進む時計（アニメは朝5時、本と映画は0時で日数を進める） */
+  /** 1分ごとに進む時計（日数は0時に進む） */
   let { now }: { now: Date } = $props();
 
   // 印や同期の変更がその場で出るよう、Library は変わるたびに読み直す
@@ -47,13 +47,13 @@
             <Cover src={row.cover} title={row.title} size="xs" />
             <span class="body">
               <span class="title">{row.title}</span>
-              <span class="next">{row.label}{#if row.note}<span class="note">{row.note}</span>{/if}</span>
-              {#if row.when && !(row.first && row.when === at(row.first.date, row.first.time))}<span class="next mono">{row.when}</span>{/if}
-            </span>
-            <span class="days" class:soon={row.days !== null && row.days <= 3} class:deadline={row.deadlineToday}>
-              {#if row.days === null}<span aria-hidden="true">—</span>
-              {:else if row.days === 0}今日
-              {:else}<small>あと</small><span class="mono n">{row.days}</span><small>日</small>{/if}
+              <span class="next" class:soon={row.days !== null && row.days <= 3}>
+                <span>{countdownHead(row)}</span>
+                {#if row.days === 0}<span class="days" class:deadline={row.deadlineToday}>今日</span>
+                {:else if row.days !== null}<span class="days">あと<span class="mono n">{row.days}</span>日</span>{/if}
+                {#if row.when && !(row.first && row.when === at(row.first.date, row.first.time))}<span class="mono when">{row.when}</span>{/if}
+                {#if row.note}<span class="note">{row.note}</span>{/if}
+              </span>
             </span>
             {#if row.first}<span class="air"><FirstEpisodeLines first={row.first} compact /></span>
             {:else if row.stations.length > 0}<span class="air"><StationLine stations={row.stations} limit={2} /></span>{/if}
@@ -80,7 +80,7 @@
   .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.25rem 0.625rem;
     padding: 0.5rem 0.25rem;
     border-bottom: 1px solid var(--line);
@@ -119,24 +119,27 @@
     line-height: 1.5;
     color: var(--muted);
   }
+  /* 「予約開始まで あと2日 12/31」。何までの日数かを数字のすぐ前に置く */
+  .next {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.375rem;
+  }
   .note {
-    margin-left: 0.375rem;
     padding: 0 4px;
     border: 1px solid var(--fg);
     font-size: 10px;
     color: var(--fg);
     white-space: nowrap;
   }
-  .days {
-    flex-shrink: 0;
-    min-width: 3.5rem;
-    text-align: right;
-    font-size: 12px;
-    color: var(--muted);
+  .days,
+  .when {
     white-space: nowrap;
   }
-  .days small {
-    font-size: 10px;
+  .when {
+    font-weight: 400;
+    color: var(--muted);
   }
   .n {
     margin: 0 0.125rem;
@@ -148,7 +151,6 @@
     color: var(--fg);
   }
   .deadline {
-    min-width: 0;
     padding: 0 0.375rem;
     background: var(--hi);
     color: #0a0a0a;

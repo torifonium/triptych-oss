@@ -34,6 +34,14 @@ export interface Favorite {
 /** 「1/5 24:00」 */
 export const at = (date: string, time?: string | null) => `${md(date)}${time ? ` ${time}` : ''}`;
 
+/** 日数の前に置く言葉。「予約開始まで」のように、何までの日数かを言う（第1話の日付と並ぶので、数字だけだと取り違える）。 */
+export function countdownHead({ label, days }: Pick<Favorite, 'label' | 'days'>): string {
+  return days && /(開始|しめきり|発売|公開|放送)$/.test(label) ? `${label}まで` : label;
+}
+
+/** 日付（0時区切り）での日数。まだ放送日のうちの、前の日の深夜の回は 0。 */
+const daysTo = (ymd: string, date: string) => Math.max(0, diffDaysYmd(ymd, date));
+
 type Next = Pick<Favorite, 'label' | 'when' | 'days'> & Partial<Pick<Favorite, 'note' | 'deadlineToday' | 'first' | 'stations'>>;
 
 /** 映画：前売り券の発売（特典つきだけ）・座席の予約開始・公開のうち、いちばん近いもの。 */
@@ -51,22 +59,19 @@ function nextOfFilm(item: WatchItem, today: string): Next {
   return { label: next.label, note, when: at(next.date, next.time), days: diffDaysYmd(next.date, today) };
 }
 
-function nextOfWatch(item: WatchItem, today: string): Next | null {
+/** today（放送日）は過ぎたかどうかに、calendar（日付）は日数に使う。 */
+function nextOfWatch(item: WatchItem, today: string, calendar: string): Next | null {
   const clear = item.reminders.find((r) => r.kind === 'clear');
   if (clear?.state === 'due') return { label: '連続録画を消す', when: null, days: 0 };
   if (clear?.state === 'done') return null;
 
   const reserve = item.reminders.find((r) => r.kind === 'reserve');
-  if (reserve?.state === 'upcoming') return { label: '予約開始', when: at(reserve.from), days: diffDaysYmd(reserve.from, today) };
+  if (reserve?.state === 'upcoming') return { label: '予約開始', when: at(reserve.from), days: daysTo(reserve.from, calendar) };
   // 初回を過ぎた後は次の話を出す（予約し忘れはベルとホームが知らせる）
   const deadline = reserve?.state === 'due' && reserve.until ? reserveDeadline({ kind: 'reserve', until: reserve.until }, today) : null;
   if (deadline && deadline.kind !== 'past') {
-    return {
-      label: '予約のしめきり',
-      when: at(reserve!.until!.date, reserve!.until!.time),
-      days: deadline.kind === 'today' ? 0 : deadline.days,
-      deadlineToday: deadline.kind === 'today',
-    };
+    const days = daysTo(reserve!.until!.date, calendar);
+    return { label: '予約のしめきり', when: at(reserve!.until!.date, reserve!.until!.time), days, deadlineToday: days === 0 };
   }
 
   const next = item.nextEpisode;
@@ -77,14 +82,14 @@ function nextOfWatch(item: WatchItem, today: string): Next | null {
     if (item.episodes && episode > item.episodes) return null;
     const date = addDaysYmd(next.date, weeks * 7);
     const badge = episodeBadge(episode, item.episodes);
-    return { label: badge?.text ?? '次の放送', note: badge?.note ?? null, when: at(date, next.time), days: diffDaysYmd(date, today) };
+    return { label: badge?.text ?? '次の放送', note: badge?.note ?? null, when: at(date, next.time), days: daysTo(date, calendar) };
   }
   const first = item.firstBroadcast;
-  if (first && first.date >= today) return { label: '初回の放送', when: at(first.date, first.time), days: diffDaysYmd(first.date, today) };
+  if (first && first.date >= today) return { label: '初回の放送', when: at(first.date, first.time), days: daysTo(first.date, calendar) };
   return first ? null : { label: '放送日はまだ未定', when: null, days: null };
 }
 
-/** today は放送日（朝5時区切り）、date は日付（0時区切り。本・Web・映画はこちらで数える）。日数の少ない順、未定は最後。 */
+/** today は放送日（朝5時区切り。アニメが過ぎたかどうか）、date は日付（0時区切り。日数と、本・Web・映画）。日数の少ない順、未定は最後。 */
 export function favorites(
   watch: readonly WatchItem[],
   editions: readonly Edition[],
@@ -101,7 +106,7 @@ export function favorites(
 
   for (const item of watch) {
     const href = item.clusterId ? `#/catalog/${encodeURIComponent(item.clusterId)}` : '#/season';
-    const next = item.film ? nextOfFilm(item, date) : nextOfWatch(item, today);
+    const next = item.film ? nextOfFilm(item, date) : nextOfWatch(item, today, date);
     const first = firstEpisode(item);
     add({ id: item.entryId, title: item.title, cover: item.cover, href }, next && first && first.date >= today ? { ...next, first } : next);
   }
@@ -125,7 +130,7 @@ export function favorites(
         label: badge?.text ?? displayReleaseLabel(release),
         note: badge?.note ?? null,
         when: at(release.date, release.time),
-        days: diffDaysYmd(release.date, day),
+        days: daysTo(release.date, date),
         stations: stationsOf(release, edition),
       });
     } else if (edition.mediaType === 'anime' && !releases.some((r) => r.editionId === edition.id)) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Edition, Release, Work } from '../db/schema';
-import { favorites } from './favorites';
+import { countdownHead, favorites } from './favorites';
 import type { WatchItem } from './types';
 
 const TODAY = '2026-12-14';
@@ -102,7 +102,33 @@ describe('favorites: 見ている・読んでいる', () => {
     ]);
   });
 
-  it('0時〜5時は、アニメは放送日（前の日）、本と映画は日付で数える', () => {
+  it('0時〜5時でも「あと何日」は日付で数える。前の日の深夜の回は、5時までは今日として残す', () => {
+    // 12/15 の 1 時（放送日ではまだ 12/14）
+    const at1am = (item: WatchItem) => favorites([item], [], [], [], TODAY, '2026-12-15')[0];
+    const coming = { firstBroadcast: { date: '2026-12-23', time: '21:25' } };
+    expect(at1am(watch({ ...coming, reminders: [reserve('upcoming', '2026-12-16', '2026-12-23')] }))).toMatchObject({ label: '予約開始', days: 1 });
+    expect(at1am(watch({ ...coming, reminders: [reserve('due', '2026-12-08', '2026-12-15')] }))).toMatchObject({ label: '予約のしめきり', days: 0, deadlineToday: true });
+    expect(at1am(watch({ nextEpisode: { date: TODAY, time: '25:30', episode: 3 } }))).toMatchObject({ label: '第3話', days: 0 });
+    expect(at1am(watch({ nextEpisode: { date: '2026-12-15', time: '24:30', episode: 3 } }))).toMatchObject({ days: 0 });
+    const rows = favorites([], [edition('show')], [release('show', '2026-12-16')], [], TODAY, '2026-12-15');
+    expect(rows[0].days).toBe(1);
+  });
+
+  it('日数の前に、何までの日数かを書く', () => {
+    const head = (label: string, days: number | null) => countdownHead({ label, days });
+    expect(['予約開始', '予約のしめきり', '映画の公開', '前売り券の発売', '次の放送'].map((l) => head(l, 2))).toEqual([
+      '予約開始まで',
+      '予約のしめきりまで',
+      '映画の公開まで',
+      '前売り券の発売まで',
+      '次の放送まで',
+    ]);
+    expect(head('第11話／全12話', 2)).toBe('第11話／全12話');
+    expect(head('予約開始', 0)).toBe('予約開始'); // 「予約開始 今日」
+    expect(head('放送日はまだ未定', null)).toBe('放送日はまだ未定');
+  });
+
+  it('0時〜5時は、放送の終わっていないアニメ・本・映画を、それぞれの日付で残す', () => {
     const rows = favorites(
       [watch({ title: '映画', film: true, releaseDate: '2026-12-16' })],
       [edition('book', { mediaType: 'manga' }), edition('out', { mediaType: 'light-novel' }), edition('show')],
