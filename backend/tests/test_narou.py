@@ -25,7 +25,7 @@ from backend import errors
 from backend.adapters import narou
 from backend.api import narou as narou_api
 from backend.cache import TTLCache
-from backend.dto import SourceUnavailable, WebNovelDTO
+from backend.dto import UNREACHABLE, SourceUnavailable, WebNovelDTO
 from backend.ratelimit import TokenBucket
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -289,14 +289,23 @@ async def test_novel_raises_source_unavailable_when_not_found():
 
 
 @pytest.mark.asyncio
-async def test_novel_raises_source_unavailable_on_http_error():
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (httpx.ConnectError("[Errno 8] nodename nor servname provided, or not known"), UNREACHABLE),
+        (httpx.ConnectTimeout(""), UNREACHABLE),
+        (httpx.ReadError("cut off"), "cut off"),  # reached, then failed: not the same as offline
+    ],
+)
+async def test_novel_raises_source_unavailable_on_http_error(error, message):
     def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("boom", request=request)
+        raise error
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     try:
-        with pytest.raises(SourceUnavailable):
+        with pytest.raises(SourceUnavailable) as raised:
             await narou.novel("n4830bu", client=client, cache=None)
+        assert raised.value.message == message
     finally:
         await client.aclose()
 

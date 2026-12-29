@@ -1,7 +1,7 @@
 // Sync Engine。
 // status.svelte.ts は import しない（vitest は svelte プラグインを通さず `$state` が未定義になる）。
 
-import { ApiError, apiGet } from '../api';
+import { ApiError, UNREACHABLE, apiGet, isUnreachable } from '../api';
 import { isSafeHttpUrl } from '../components/release-view';
 import { db as defaultDB, type TriptychDB } from '../db/schema';
 import type {
@@ -124,6 +124,8 @@ const AIRING_PRIORITY: AiringStatus[] = [
 export interface SyncSourceError {
   message: string;
   occurredAt: string; // ISO 8601
+  /** インターネットにつながらなかった（つながったら同期をやり直す） */
+  unreachable?: true;
 }
 
 /** ソース名、または検知（'detect'）ごとの直近エラー。 */
@@ -192,7 +194,8 @@ type SyncSource = 'anilist' | 'syoboi' | 'ndl' | 'narou' | 'kakuyomu';
 
 interface SyncTask {
   label: string;
-  run: (ctx: SyncContext) => Promise<void>;
+  /** false は、まだ何も取れていない（collector の順番待ち）。 */
+  run: (ctx: SyncContext) => Promise<void | false>;
 }
 
 async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promise<SyncRunResult> {
@@ -203,7 +206,8 @@ async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promis
   const metaEntry = await database.meta.get(SYNC_META_KEY);
   const meta: SyncMeta = (metaEntry?.value as SyncMeta | undefined) ?? {};
 
-  if (!ctx.force && !opts.only && meta.lastSyncAt) {
+  const unreached = Object.values(meta.lastSyncErrors ?? {}).some((e) => e?.unreachable);
+  if (!ctx.force && !opts.only && !unreached && meta.lastSyncAt) {
     const elapsed = now().getTime() - new Date(meta.lastSyncAt).getTime();
     if (elapsed < THROTTLE_MS) {
       return {
@@ -237,14 +241,17 @@ async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promis
   const runLane = async (source: SyncSource) => {
     for (const task of plan.get(source) ?? []) {
       try {
-        await task.run(ctx);
-        succeeded += 1;
+        if ((await task.run(ctx)) !== false) succeeded += 1;
       } catch (err) {
         failed += 1;
         errors[source] = {
           message: `『${task.label}』: ${errorMessage(err)}`,
           occurredAt: now().toISOString(),
         };
+        if (isUnreachable(err)) {
+          errors[source].unreachable = true;
+          return; // 同じ相手に作品の数だけ聞いて待たない
+        }
       }
     }
   };
@@ -256,7 +263,7 @@ async function runSyncOnce(opts: SyncOptions & { database: TriptychDB }): Promis
   const syncedAt = now().toISOString();
 
   // 検知の 24h スロットルは force と独立。検知の失敗で同期結果を壊さない。
-  if (aniEnabled && !opts.only && (opts.detect ?? prefs.detection)) {
+  if (aniEnabled && !opts.only && !errors.anilist?.unreachable && (opts.detect ?? prefs.detection)) {
     try {
       const detection = await runDetection({ database, now: opts.now, refresh: ctx.force });
       const messages = Object.values(detection.errors);
@@ -439,7 +446,7 @@ function episodeOwner(externalId: string): string | undefined {
 // anime: しょぼいカレンダー
 // ---------------------------------------------------------------------------
 
-async function syncSyoboi(edition: Edition, work: Work | undefined, ctx: SyncContext): Promise<void> {
+async function syncSyoboi(edition: Edition, work: Work | undefined, ctx: SyncContext): Promise<void | false> {
   const { database } = ctx;
   const airing = editionAiring(edition, ctx);
   // 放送終了・中止の期は配信の予定がもう増えないので、Crawl-delay 60 の枠を使わない。
@@ -453,7 +460,8 @@ async function syncSyoboi(edition: Edition, work: Work | undefined, ctx: SyncCon
 
   // 手動同期でも refresh は付けない（Crawl-delay 60 のため取り直すと queued になり、その回はデータが入らない。24h キャッシュで十分）
   const dto = await apiGet<SyoboiTitleDTO>('/api/syoboi/title', knownTid ? { tid: knownTid } : { title });
-  if (dto.status !== 'ok') return; // queued は次の同期で拾う
+  if (dto.status === 'queued') return false; // 次の同期で拾う
+  if (dto.status !== 'ok') return;
 
   const today = todayJst(ctx.now());
   const hints: EditionSyncHintsPatch = {};
@@ -646,7 +654,7 @@ async function syncPaperBooks(edition: Edition, work: Work | undefined, ctx: Syn
       mergeRelease(toMergeInput(edition.id, release, 'ndl'), database, { now: ctx.now() }),
     );
   }
-  if (dto.error) throw new ApiError(502, dto.error);
+  if (dto.error) throw new ApiError(502, dto.error, dto.error);
 }
 
 /** 検索で選んだ NDL シリーズ（externalId "<kind>:<line>:<シリーズ名>"）の line。 */
@@ -823,6 +831,7 @@ const API_STATUS_WORDS: Record<number, string> = {
 
 /** 同期のエラーの理由。collector の状態コードは言葉に、つながらない時（fetch の TypeError）はそう書く。 */
 export function errorMessage(err: unknown): string {
+  if (isUnreachable(err)) return UNREACHABLE;
   if (err instanceof ApiError) {
     const words =
       API_STATUS_WORDS[err.status] ?? (err.status >= 500 ? '相手先でエラーが起きました' : '受け付けられませんでした');

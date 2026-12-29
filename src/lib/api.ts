@@ -27,6 +27,13 @@ export class ApiError extends Error {
   }
 }
 
+/** collector の先（インターネット）につながらなかった時の detail（backend/dto.py と同じ文）。 */
+export const UNREACHABLE = 'つながりませんでした';
+
+export function isUnreachable(err: unknown): boolean {
+  return err instanceof ApiError && err.detail === UNREACHABLE;
+}
+
 /** エラー応答の本文から FastAPI の `detail` を取り出す。JSON でない・文字列でない（422 の配列など）ときは undefined。 */
 export async function readErrorDetail(res: Response): Promise<string | undefined> {
   try {

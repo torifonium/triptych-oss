@@ -109,8 +109,13 @@ export function jobElapsed(job: Pick<CatalogJob, 'startedAt' | 'finishedAt'>, no
   return formatElapsed(job.startedAt, Number.isNaN(end) ? now : end);
 }
 
-export function jobOutcome(job: Pick<CatalogJob, 'state' | 'exitCode'>): { kind: 'running' | 'ok' | 'error'; text: string } {
-  if (job.state === 'running') return { kind: 'running', text: '差分更新を実行中' };
+export function jobOutcome(
+  job: Pick<CatalogJob, 'state' | 'exitCode' | 'lines'>,
+): { kind: 'running' | 'ok' | 'error'; text: string } {
+  if (job.state === 'running') {
+    const waiting = job.lines.at(-1)?.startsWith('offline:');
+    return { kind: 'running', text: waiting ? 'インターネットにつながるのを待っています。つながると自動で続けます' : '差分更新を実行中' };
+  }
   if (job.state === 'succeeded') return { kind: 'ok', text: '差分更新が終わりました' };
   return {
     kind: 'error',

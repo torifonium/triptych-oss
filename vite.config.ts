@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
@@ -27,9 +28,34 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // 見た表紙・PV の絵を残し、オフラインでも出す。/api は同じ Mac の collector が答えるので残さない
+        runtimeCaching: [
+          {
+            urlPattern: ({ request, sameOrigin }) => !sameOrigin && request.destination === 'image',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'covers', // src/lib/cover-cache.ts と同じ
+              // cors: 中身の見えない応答は、ブラウザの容量を1枚で数 MB 使ったことにされる。reload の理由は cover-cache.ts
+              fetchOptions: { mode: 'cors', credentials: 'omit', cache: 'reload' },
+              matchOptions: { ignoreVary: true },
+              expiration: { maxEntries: 2000, purgeOnQuotaError: true },
+              plugins: [
+                {
+                  // 取れない時は、同じ表紙の別の大きさ（AniList の3版）→ 無ければ残さずにそのまま読む（cors で読ませないサイト）
+                  handlerDidError: async ({ request }) => {
+                    for (const size of ['large', 'medium', 'small']) {
+                      const url = request.url.replace(/\/cover\/(small|medium|large)\//, `/cover/${size}/`)
+                      const hit = await caches.match(url, { ignoreVary: true })
+                      if (hit) return hit
+                    }
+                    return fetch(request)
+                  },
+                },
+              ],
+            },
+          },
+        ],
       },
-      // /api は collector 直結・ステートレスなプロキシのためキャッシュ対象外
-      // (runtimeCaching 未設定 = デフォルトでネットワークのみ、App Shell だけを precache)
       manifest: {
         name: 'triptych',
         short_name: 'triptych',

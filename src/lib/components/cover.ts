@@ -27,6 +27,9 @@ export function sizedCoverUrl(url: string, size: CoverSize): string {
   return `${match[1]}${ANILIST_VARIANT[size]}${match[3]}`;
 }
 
+/** オフライン用に取っておく版の URL。ほかの大きさの所にも、つながらない時はこれが出る（vite.config.ts）。 */
+export const keptCoverUrl = (url: string): string => sizedCoverUrl(url, 'fill');
+
 /** 幅いっぱいの表紙の srcset（AniList の medium・large）。幅の決まった表紙や AniList 以外は undefined。 */
 export function coverSrcset(url: string, size: CoverSize): string | undefined {
   if (size !== 'fill') return undefined;

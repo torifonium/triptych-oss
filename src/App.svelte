@@ -26,8 +26,9 @@
   import { setTimeNotation } from './lib/dates'
   import { subscribeFeatures, waitForFeatures, type Features } from './lib/features'
   import { GUIDE_IDS, guideFor, type GuideId } from './lib/guide'
-  import { loadWatchState } from './lib/watch/state.svelte'
+  import { loadWatchState, watchState } from './lib/watch/state.svelte'
   import { loadStations } from './lib/stations.svelte'
+  import { keepCovers } from './lib/cover-cache'
   import { liveQuery } from 'dexie'
   import { db, type Edition, type Release } from './lib/db/schema'
   import { listEditions, listReleases } from './lib/db/store'
@@ -203,6 +204,32 @@
       clearInterval(id)
       document.removeEventListener('visibilitychange', check)
     }
+  })
+
+  // つながらずに終わった同期は、つながったらやり直す（オフラインで足した作品の予定もここで入る）。手動のみの時は行かない
+  const RECONNECT_CHECK_MS = 5 * 60_000
+  const unreached = $derived(Object.values(syncStatus.errors).some((e) => e?.unreachable))
+  $effect(() => {
+    if (!unreached || autoSyncMode === 'manual') return
+    const retry = () => void autoSync()
+    // online が来ない回線（Wi-Fi はつながっていてインターネットに出られない）もあるので、時計でも見る
+    const id = setInterval(retry, RECONNECT_CHECK_MS)
+    window.addEventListener('online', retry)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener('online', retry)
+    }
+  })
+
+  // 追っている作品の表紙を、つながっている間に取っておく（オフラインでも出すため）。同期と「絶対見る」の読み込みのたびに足りない分だけ
+  let keeping = false
+  $effect(() => {
+    const urls = [...headerEditions.map((e) => e.coverUrl), ...watchState.items.map((i) => i.cover)]
+    if (keeping || unreached || urls.length === 0) return
+    keeping = true
+    void keepCovers(urls)
+      .catch(() => {}) // 保存できないブラウザでは今までどおり
+      .finally(() => (keeping = false))
   })
 
   // ヘッダーの ON AIR n。同期の前後と画面の移動で読み直し、放送日の切り替わり（朝5時）は時計で拾う

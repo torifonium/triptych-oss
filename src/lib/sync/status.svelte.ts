@@ -12,6 +12,8 @@ import type { Source } from '../db/schema';
 export interface SyncSourceError {
   message: string;
   occurredAt: string; // ISO 8601
+  /** インターネットにつながらなかった（つながったら同期をやり直す） */
+  unreachable?: true;
 }
 
 /** ソース名、または検知（'detect'）。 */

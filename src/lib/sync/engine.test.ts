@@ -12,7 +12,7 @@ import {
 } from '../db/store';
 import { resetFeaturesForTest } from '../features';
 import { errorMessage, runSync } from './engine';
-import { ApiError } from '../api';
+import { ApiError, UNREACHABLE } from '../api';
 
 // 公開版（AniList・しょぼいカレンダーなし）と同じ状態で動かす。
 let db: TriptychDB;
@@ -43,6 +43,8 @@ class HttpFailure {
 }
 
 const fail = (status = 502) => new HttpFailure(status);
+/** collector は動いているが、その先のインターネットにつながらない時の返事 */
+const offline = () => Object.assign(new HttpFailure(502), { detail: UNREACHABLE });
 
 type Handler = (url: URL) => unknown;
 
@@ -486,6 +488,56 @@ describe('runSync: 足した作品だけ（only）', () => {
 
     expect(Object.keys(result.errors).sort()).toEqual(['narou', 'ndl']);
     expect((await db.meta.get('sync'))?.value).toMatchObject({ lastSyncErrors: result.errors });
+  });
+});
+
+describe('runSync: オフライン', () => {
+  const NCODE = [{ source: 'narou' as const, externalId: 'n1111aa', url: 'https://ncode.syosetu.com/n1111aa/' }];
+
+  it('つながらない相手には1回だけ聞き、最終同期は進めず、次は1時間以内でもやり直す', async () => {
+    await setup('小説A', { mediaType: 'web-novel', title: '小説A', sourceRefs: NCODE });
+    await setup('小説B', {
+      mediaType: 'web-novel',
+      title: '小説B',
+      sourceRefs: [{ ...NCODE[0], externalId: 'n2222bb' }],
+    });
+    const first = await (async () => {
+      mockFetch({ '/api/narou/novel': (u) => webNovelDto('narou', u.pathname.split('/').pop()!, 10, '2026-10-12') });
+      return runSync({ database: db, now: () => NOW });
+    })();
+    expect(first.lastSyncAt).toBe(NOW.toISOString());
+
+    // 2時間後、オフラインで開いた
+    let calls = mockFetch({ '/api/narou/novel': offline });
+    const cut = await runSync({ database: db, now: at('2026-10-13T05:00:00.000Z') });
+    expect(callsTo(calls, '/api/narou/novel')).toHaveLength(1);
+    expect(cut.errors.narou).toMatchObject({ unreachable: true });
+    expect(cut.lastSyncAt).toBe(NOW.toISOString());
+
+    // つながった。前のエラーは消える
+    calls = mockFetch({ '/api/narou/novel': (u) => webNovelDto('narou', u.pathname.split('/').pop()!, 11, '2026-10-13') });
+    const back = await runSync({ database: db, now: at('2026-10-13T05:05:00.000Z') });
+    expect(callsTo(calls, '/api/narou/novel')).toHaveLength(2);
+    expect(back.errors).toEqual({});
+  });
+
+  it('同期の直後にオフラインで足した作品も、つながったら1時間を待たずに取りに行く', async () => {
+    const work = await setup('小説A', { mediaType: 'web-novel', title: '小説A', sourceRefs: NCODE });
+    mockFetch({ '/api/narou/novel': () => webNovelDto('narou', 'n1111aa', 10, '2026-10-12') });
+    await runSync({ database: db, now: () => NOW });
+    mockFetch({ '/api/narou/novel': offline });
+    await runSync({ database: db, now: at('2026-10-13T03:10:00.000Z'), only: [work.id] });
+    const calls = mockFetch({ '/api/narou/novel': () => webNovelDto('narou', 'n1111aa', 11, '2026-10-13') });
+    const back = await runSync({ database: db, now: at('2026-10-13T03:20:00.000Z') });
+    expect(back.ran).toBe(true);
+    expect(callsTo(calls, '/api/narou/novel')).toHaveLength(1);
+  });
+
+  it('図書館サーチの返事の中の「つながらない」も同じ扱い', async () => {
+    await setup('本好きの下剋上', { mediaType: 'light-novel', title: '本好き' });
+    mockFetch({ '/api/ndl/series': () => ({ ...ndlDto([]), error: UNREACHABLE }) });
+    const { errors } = await runSync({ database: db, now: () => NOW });
+    expect(errors.ndl).toMatchObject({ unreachable: true, message: `『本好き』: ${UNREACHABLE}` });
   });
 });
 

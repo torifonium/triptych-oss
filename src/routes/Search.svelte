@@ -2,7 +2,7 @@
   import { fillWorksFromCatalog } from '../lib/catalog/origin-backfill';
   import { onMount } from 'svelte';
   import { subscribeFeatures } from '../lib/features';
-  import { apiGet, ApiError } from '../lib/api';
+  import { apiGet, ApiError, UNREACHABLE } from '../lib/api';
   import { normalizeTitle } from '../lib/normalize';
   import { listWorks, listEditions, createWork, createEdition, updateEditionSyncHints } from '../lib/db/store';
   import type { Work, Edition, MediaType, Source } from '../lib/db/schema';
@@ -85,6 +85,7 @@
 
   let anilist = $state(true);
   onMount(() => subscribeFeatures((f) => (anilist = f.anilist)));
+  const unreached = $derived(sourceErrors.length > 0 && sourceErrors.every((e) => e.message === UNREACHABLE));
   const searchingSources = $derived((anilist ? ['AniList'] : []).concat(['なろう', 'カクヨム', 'NDL']).join('・'));
 
   // 手元のカタログ（collector の SQLite）は速いので、外部ソースの検索を待つ間に先に出す
@@ -251,7 +252,11 @@
     <p class="narrow text-xs" style="color: var(--muted);">{requestError}</p>
   {/if}
 
-  {#if sourceErrors.length > 0}
+  {#if unreached}
+    <p class="narrow text-xs" style="color: var(--muted);" role="status">
+      {sourceErrors.map((e) => SOURCE_LABELS[e.source as Source] ?? e.source).join('・')} につながりませんでした。カタログにある作品は、いまも探して足せます。
+    </p>
+  {:else if sourceErrors.length > 0}
     <div class="narrow flex flex-col gap-0.5 p-2 text-[11px]" style="border: 1px solid var(--line); color: var(--muted);">
       {#each sourceErrors as e (e.source)}
         <p style="overflow-wrap: anywhere;">
@@ -342,7 +347,7 @@
         </div>
       {/each}
     {/if}
-    {#if searched && results.length === 0 && !requestError}
+    {#if searched && results.length === 0 && !requestError && !unreached}
       <p class="empty py-6 text-center text-xs" style="color: var(--muted);">該当する結果がありません</p>
     {/if}
     {#each results as result (resultKey(result))}

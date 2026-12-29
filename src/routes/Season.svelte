@@ -218,7 +218,7 @@
           ></iframe>
         {:else}
           <button type="button" class="thumb" aria-label={videoName(v)} onclick={() => (playing[key] = true)}>
-            <img src={`https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`} alt="" loading="lazy" decoding="async" />
+            <img src={`https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`} alt="" loading="lazy" decoding="async" onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')} />
             <span class="play" aria-hidden="true"><Play size={18} fill="currentColor" /></span>
           </button>
         {/if}

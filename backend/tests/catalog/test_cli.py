@@ -62,6 +62,18 @@ def lock_dir(tmp_path, monkeypatch):
     return tmp_path / "local"
 
 
+@pytest.fixture(autouse=True)
+def connection(monkeypatch):
+    """Whether the internet answers, check by check (online once the list runs out). No real connection is tried."""
+    answers: list[bool] = []
+
+    async def is_online() -> bool:
+        return answers.pop(0) if answers else True
+
+    monkeypatch.setattr(runtime, "is_online", is_online)
+    return answers
+
+
 @pytest.fixture()
 def catalog(tmp_path, monkeypatch):
     path = tmp_path / "catalog.db"
@@ -119,6 +131,23 @@ def test_recent_build_passes_recent_to_every_source_and_then_links(harvesters, c
     assert len(harvesters.linked) == 1
     out = capsys.readouterr().out
     assert "recent" in out and f"== {enabled_sources()[0]} ==" in out and "-- ndl: fetched=3" in out
+
+
+def test_a_build_started_offline_waits_and_then_misses_nothing(harvesters, catalog, connection, monkeypatch, capsys):
+    slept: list[float] = []
+
+    async def sleep(_self, seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(runtime.RealClock, "sleep", sleep)
+    connection[:] = [False, False, True, False, False]  # offline at the start, and once more before the second source
+    assert cli.main(["build", "--recent"]) == 0
+
+    assert harvesters.sources == enabled_sources()
+    assert slept == [runtime.OFFLINE_CHECK_SECONDS] * 2
+    lines = capsys.readouterr().out.splitlines()
+    assert lines.count(runtime.OFFLINE_NOTE) == 2
+    assert lines.index(runtime.OFFLINE_NOTE) < lines.index(f"== {enabled_sources()[0]} ==")
 
 
 def test_recent_build_records_its_own_meta_and_keeps_the_full_builds_result(harvesters, catalog):

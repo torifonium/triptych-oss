@@ -30,7 +30,7 @@ import httpx
 
 from .. import features
 from . import db, lock
-from .runtime import DEFAULT_TIMEOUT, HarvestResult, RealClock
+from .runtime import DEFAULT_TIMEOUT, HarvestResult, RealClock, wait_online
 
 ALL_SOURCES = ("anilist", "syoboi", "narou", "kakuyomu", "ndl", "jpro", "pv", "ticket", "special", "nicolive", "wikipedia")
 UPCOMING_SOURCES = ("anilist", "pv", "ticket", "special", "nicolive")  # the only sources an --upcoming run may touch (the others stay weekly)
@@ -78,6 +78,7 @@ async def _build(
         _log(f"{mode} update: {', '.join(sources)}")
     async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT, http2=False) as client:
         for source in sources:
+            await wait_online(clock, _log)
             began = time.monotonic()
             if fresh:
                 db.reset_source(conn, source)

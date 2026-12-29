@@ -138,6 +138,12 @@ describe('表示', () => {
     });
     expect(jobOutcome(job({ state: 'failed' }))).toEqual({ kind: 'error', text: '差分更新に失敗しました' });
   });
+
+  it('つながるのを待っている間は、そう書く', () => {
+    const waiting = 'offline: waiting until the internet is back';
+    expect(jobOutcome(job({ lines: ['recent update: ndl', waiting] })).text).toContain('つながるのを待っています');
+    expect(jobOutcome(job({ lines: [waiting, 'online again'] })).text).toBe('差分更新を実行中');
+  });
 });
 
 describe('pollJob', () => {

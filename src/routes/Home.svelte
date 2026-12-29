@@ -5,6 +5,7 @@
   import type { Release, Edition, Work, DetectionEvent } from '../lib/db/schema';
   import { formatReleaseDate, todayJst } from '../lib/dates';
   import { navigate } from '../lib/router.svelte';
+  import { preferences } from '../lib/preferences';
   import { runSync } from '../lib/sync/engine';
   import { syncStatus, beginSync, completeSync, failSync, onSyncFinished } from '../lib/sync/status.svelte';
   import { acceptDetection, rejectDetection } from '../lib/sync/detect';
@@ -225,6 +226,7 @@
   const errorEntries = $derived(
     Object.entries(syncStatus.errors).flatMap(([key, e]) => (e ? [{ key, label: syncKeyLabel(key), ...e }] : [])),
   );
+  const unreached = $derived(errorEntries.length > 0 && errorEntries.every((e) => e.unreachable));
   let showErrors = $state(false);
 
   /** '10/15 19:26'（JST） */
@@ -272,7 +274,7 @@
           aria-controls="sync-errors"
           onclick={() => (showErrors = !showErrors)}
         >
-          <span class="error-dot" aria-hidden="true"></span><span>{errorLabels.join('・')} で取得できませんでした</span>
+          <span class="error-dot" aria-hidden="true"></span><span>{errorLabels.join('・')} <span class="whitespace-nowrap">{unreached ? 'につながりませんでした' : 'で取得できませんでした'}</span></span>
         </button>
       {/if}
       {#if showErrors && errorEntries.length > 0}
@@ -280,7 +282,13 @@
           {#each errorEntries as e (e.key)}
             <p><span class="error-src">{e.label}</span> <span class="mono">{errorTime(e.occurredAt)}</span><br />{e.message}</p>
           {/each}
-          <p class="error-note">相手先の一時的な障害のことが多く、次の同期でやり直します。続く時は設定の「同期」を見てください。</p>
+          <p class="error-note">
+            {#if unreached}
+              いまは前回の内容を出しています。{preferences.get('autoSync') === 'manual' ? 'つながったら「今すぐ同期」を押してください。' : 'つながると自動で同期し直します。'}
+            {:else}
+              相手先の一時的な障害のことが多く、次の同期でやり直します。続く時は設定の「同期」を見てください。
+            {/if}
+          </p>
         </div>
       {/if}
       <button

@@ -35,6 +35,32 @@ class RealClock:
             await asyncio.sleep(seconds)
 
 
+ONLINE_HOSTS = ("ndlsearch.ndl.go.jp", "api.syosetu.com", "ja.wikipedia.org")  # any one answering will do
+OFFLINE_CHECK_SECONDS = 30
+OFFLINE_NOTE = "offline: waiting until the internet is back"  # the settings screen looks for "offline:" (src/lib/catalog/jobs.ts)
+
+
+async def is_online() -> bool:
+    for host in ONLINE_HOSTS:
+        try:
+            _, writer = await asyncio.wait_for(asyncio.open_connection(host, 443), 5)
+        except (OSError, asyncio.TimeoutError):
+            continue
+        writer.close()
+        return True
+    return False
+
+
+async def wait_online(clock: Clock, log: Callable[[str], None] = print) -> None:
+    """Returns at once when online. A harvest started offline would only fail, slice after slice, until next week."""
+    if await is_online():
+        return
+    log(OFFLINE_NOTE)
+    while not await is_online():
+        await clock.sleep(OFFLINE_CHECK_SECONDS)
+    log("online again")
+
+
 @dataclass
 class HarvestResult:
     source: str

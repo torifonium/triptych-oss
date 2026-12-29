@@ -9,7 +9,10 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
+import httpx
 from pydantic import BaseModel, Field
+
+UNREACHABLE = "つながりませんでした"  # shown as it is, and compared with in src/lib/api.ts
 
 MediaType = Literal["web-novel", "light-novel", "manga", "anime"]
 Source = Literal["anilist", "narou", "openbd", "ndl", "syoboi", "kakuyomu", "manual"]
@@ -176,5 +179,12 @@ class SourceUnavailable(Exception):
 
     def __init__(self, source: Source, message: str) -> None:
         self.source = source
-        self.message = message
+        self._message = message
         super().__init__(f"{source}: {message}")
+
+    @property
+    def message(self) -> str:
+        """The reason. No connection at all (mostly: this machine is offline) reads the same for every source."""
+        if isinstance(self.__cause__, (httpx.ConnectError, httpx.ConnectTimeout)):
+            return UNREACHABLE
+        return self._message
